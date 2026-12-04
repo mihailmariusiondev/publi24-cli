@@ -1,0 +1,659 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "detail": {
+      "type": "object",
+      "required": [
+        "id",
+        "retrieved_utc",
+        "source_url",
+        "title",
+        "url"
+      ],
+      "properties": {
+        "ad_number": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
+        "address_text": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
+        "attributes": {
+          "type": [
+            "null",
+            "object"
+          ]
+        },
+        "auto_reposted": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "availability": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
+        "built_m2": {
+          "type": [
+            "null",
+            "number"
+          ]
+        },
+        "city": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
+        "county": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
+        "created_at": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
+        "created_at_estimate": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
+        "currency": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
+        "deal": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
+        "description": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
+        "floor": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
+        "id": {
+          "type": [
+            "string"
+          ],
+          "minLength": 1,
+          "pattern": "^[a-z0-9]{32}$"
+        },
+        "kind": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
+        "land_m2": {
+          "type": [
+            "null",
+            "number"
+          ]
+        },
+        "latitude": {
+          "type": [
+            "null",
+            "number"
+          ]
+        },
+        "listing_date_text": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
+        "location_radius": {
+          "type": [
+            "null",
+            "number"
+          ]
+        },
+        "location_text": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
+        "longitude": {
+          "type": [
+            "null",
+            "number"
+          ]
+        },
+        "modified_at": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
+        "neighbourhood": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
+        "partner_url": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
+        "photo_count": {
+          "type": [
+            "null",
+            "number"
+          ]
+        },
+        "photo_urls": {
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "previous_price": {
+          "type": [
+            "null",
+            "number"
+          ]
+        },
+        "price": {
+          "type": [
+            "null",
+            "number"
+          ]
+        },
+        "price_per_m2": {
+          "type": [
+            "null",
+            "number"
+          ]
+        },
+        "price_per_m2_currency": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
+        "price_period_text": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
+        "promoted": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "refreshed_at_local": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
+        "retrieved_utc": {
+          "type": [
+            "string"
+          ],
+          "minLength": 1,
+          "format": "date-time"
+        },
+        "rooms": {
+          "type": [
+            "null",
+            "number"
+          ]
+        },
+        "seller_name": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
+        "seller_profile_url": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
+        "seller_schema_type": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
+        "seller_type": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
+        "site_price_history": {
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "source_url": {
+          "type": [
+            "string"
+          ],
+          "minLength": 1,
+          "pattern": "^https://www\\.publi24\\.ro/"
+        },
+        "title": {
+          "type": [
+            "string"
+          ],
+          "minLength": 1
+        },
+        "total_floors": {
+          "type": [
+            "null",
+            "number"
+          ]
+        },
+        "url": {
+          "type": [
+            "string"
+          ],
+          "minLength": 1,
+          "pattern": "^https://www\\.publi24\\.ro/"
+        },
+        "usable_m2": {
+          "type": [
+            "null",
+            "number"
+          ]
+        },
+        "valid_from_local": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
+        "views": {
+          "type": [
+            "null",
+            "number"
+          ]
+        },
+        "year_built": {
+          "type": [
+            "null",
+            "number"
+          ]
+        }
+      }
+    },
+    "response": {
+      "type": "object",
+      "required": [
+        "body",
+        "retrieved_utc",
+        "source_url",
+        "status"
+      ],
+      "properties": {
+        "body": {
+          "type": [
+            "string"
+          ]
+        },
+        "retrieved_utc": {
+          "type": [
+            "string"
+          ],
+          "format": "date-time"
+        },
+        "source_url": {
+          "type": [
+            "string"
+          ],
+          "pattern": "^https://www\\.publi24\\.ro/"
+        },
+        "status": {
+          "type": [
+            "number"
+          ]
+        }
+      }
+    },
+    "search": {
+      "type": "object",
+      "required": [
+        "id",
+        "retrieved_utc",
+        "source_url",
+        "title",
+        "url"
+      ],
+      "properties": {
+        "ad_number": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
+        "address_text": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
+        "attributes": {
+          "type": [
+            "null",
+            "object"
+          ]
+        },
+        "auto_reposted": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "availability": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
+        "built_m2": {
+          "type": [
+            "null",
+            "number"
+          ]
+        },
+        "city": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
+        "county": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
+        "created_at": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
+        "created_at_estimate": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
+        "currency": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
+        "deal": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
+        "description": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
+        "floor": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
+        "id": {
+          "type": [
+            "string"
+          ],
+          "minLength": 1,
+          "pattern": "^[a-z0-9]{32}$"
+        },
+        "kind": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
+        "land_m2": {
+          "type": [
+            "null",
+            "number"
+          ]
+        },
+        "latitude": {
+          "type": [
+            "null",
+            "number"
+          ]
+        },
+        "listing_date_text": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
+        "location_radius": {
+          "type": [
+            "null",
+            "number"
+          ]
+        },
+        "location_text": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
+        "longitude": {
+          "type": [
+            "null",
+            "number"
+          ]
+        },
+        "modified_at": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
+        "neighbourhood": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
+        "partner_url": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
+        "photo_count": {
+          "type": [
+            "null",
+            "number"
+          ]
+        },
+        "photo_urls": {
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "previous_price": {
+          "type": [
+            "null",
+            "number"
+          ]
+        },
+        "price": {
+          "type": [
+            "null",
+            "number"
+          ]
+        },
+        "price_per_m2": {
+          "type": [
+            "null",
+            "number"
+          ]
+        },
+        "price_per_m2_currency": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
+        "price_period_text": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
+        "promoted": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "refreshed_at_local": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
+        "retrieved_utc": {
+          "type": [
+            "string"
+          ],
+          "minLength": 1,
+          "format": "date-time"
+        },
+        "rooms": {
+          "type": [
+            "null",
+            "number"
+          ]
+        },
+        "seller_name": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
+        "seller_profile_url": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
+        "seller_schema_type": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
+        "seller_type": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
+        "site_price_history": {
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "source_url": {
+          "type": [
+            "string"
+          ],
+          "minLength": 1,
+          "pattern": "^https://www\\.publi24\\.ro/"
+        },
+        "title": {
+          "type": [
+            "string"
+          ],
+          "minLength": 1
+        },
+        "total_floors": {
+          "type": [
+            "null",
+            "number"
+          ]
+        },
+        "url": {
+          "type": [
+            "string"
+          ],
+          "minLength": 1,
+          "pattern": "^https://www\\.publi24\\.ro/"
+        },
+        "usable_m2": {
+          "type": [
+            "null",
+            "number"
+          ]
+        },
+        "valid_from_local": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
+        "views": {
+          "type": [
+            "null",
+            "number"
+          ]
+        },
+        "year_built": {
+          "type": [
+            "null",
+            "number"
+          ]
+        }
+      }
+    }
+  },
+  "$comment": "Generated from 84 search and 2 detail observations."
+}

@@ -1,0 +1,30 @@
+[build-system]
+requires = ["setuptools==84.2.1"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "publi24-cli"
+version = "0.2.0"
+license = "MIT"
+license-files = ["LICENSE"]
+description = "Read-only client for public Publi24 real-estate listings."
+readme = "README.md"
+requires-python = ">=3.11.5"
+dependencies = ["beautifulsoup4==4.14.3", "soupsieve>=4.0"]
+
+[project.scripts]
+publi24 = "publi24.cli:main"
+
+[dependency-groups]
+dev = ["pytest==9.2.0", "pytest-socket==0.8.1"]
+
+[tool.setuptools]
+packages = ["publi24"]
+include-package-data = false
+
+[tool.setuptools.package-data]
+publi24 = ["endpoints.json", "towns.json", "fixtures/*"]
+
+[tool.pytest.ini_options]
+addopts = "--disable-socket"
+testpaths = ["tests"]

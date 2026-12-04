@@ -1,0 +1,4 @@
+# Cache lifetime in seconds. Zero disables reuse.
+PUBLI24_MAX_AGE=300
+# Minimum seconds between requests. The site policy and client limits still apply.
+PUBLI24_MIN_INTERVAL=0

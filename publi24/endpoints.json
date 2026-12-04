@@ -1,0 +1,42 @@
+[
+  {
+    "command": "doctor --live",
+    "method": "GET",
+    "host": "www.publi24.ro",
+    "path": "/robots.txt",
+    "auth": "none",
+    "query": [],
+    "response": ["user-agent groups", "allow/disallow rules", "optional crawl-delay"],
+    "evidence": "GET /robots.txt, 2026-11-28"
+  },
+  {
+    "command": "search",
+    "method": "GET",
+    "host": "www.publi24.ro",
+    "path": "/anunturi/imobiliare/{de-vanzare|de-inchiriat}/{apartamente|case|terenuri}/[county/][city/]",
+    "auth": "none",
+    "query": ["pag", "minprice", "maxprice", "currency", "storey", "commercial"],
+    "response": ["HTML listing cards", "JSON-LD ItemList", "result-count meta", "pagination"],
+    "evidence": "Public sale/rental results and searchfilters_js (av=494.3), 2026-11-28"
+  },
+  {
+    "command": "detail",
+    "method": "GET",
+    "host": "www.publi24.ro",
+    "path": "/anunturi/imobiliare/{deal}/{category}/[subcategory/]anunt/{slug}/{id}.html",
+    "auth": "none",
+    "query": [],
+    "response": ["HTML specifications", "JSON-LD Product/Offer", "photos", "public map variables", "Valabil din", "numeric ad number"],
+    "evidence": "Public detail HTML and detailadjs (av=494.3), 2026-11-28"
+  },
+  {
+    "command": "raw",
+    "method": "GET",
+    "host": "www.publi24.ro",
+    "path": "/bundles/{searchfilters_js|searchjsnorefresh|detailadjs}",
+    "auth": "none",
+    "query": ["v", "av"],
+    "response": ["shipped JavaScript"],
+    "evidence": "Script tags in the sampled public HTML, 2026-11-28"
+  }
+]
