@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- A state file with an unexpected JSON shape ends in an error envelope instead of a traceback.
+
 - Parse comma-grouped amounts from public prices.
 - Require Python 3.11.5 or newer and a patched Soup Sieve.
 - Generate the command reference from CLI help and check it in CI.

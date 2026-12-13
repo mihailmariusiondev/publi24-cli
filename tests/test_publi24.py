@@ -658,3 +658,47 @@ def test_config_example_uses_supported_defaults(run, tmp_path):
     assert response["data"]["config_names"] == sorted(http.SETTINGS)
     assert response["data"]["max_age_seconds"] == 300
     assert run.calls == []
+
+
+# Chaos matrix: cooldown / drifted page / server error cells.
+def clock_file(tmp_path):
+    return tmp_path / "state" / "publi24" / "clock.json"
+
+
+def test_expired_cooldown_lets_reads_through_again(run, tmp_path):
+    run.replies[DETAIL] = (429, {"Retry-After": "120"}, "")
+    assert run("detail", DETAIL, "--json")[0] == 5
+    clock = json.loads(clock_file(tmp_path).read_text())
+    assert clock["until"] > __import__("time").time() + 100
+    clock["until"] = 1
+    clock_file(tmp_path).write_text(json.dumps(clock))
+    run.replies[DETAIL] = (200, {}, cli.fixture("detail")["body"])
+    code, response = run("detail", DETAIL, "--json")
+    assert code == 0 and response["ok"] is True
+
+
+@pytest.mark.parametrize("garbage", ["", "{not json", '"x"'])
+def test_corrupt_clock_file_fails_closed_never_ok(run, tmp_path, garbage):
+    clock_file(tmp_path).parent.mkdir(parents=True, exist_ok=True)
+    clock_file(tmp_path).write_text(garbage)
+    code, response = run("detail", DETAIL, "--json")
+    assert code != 0 and response["ok"] is False
+    assert DETAIL not in run.calls
+
+
+@pytest.mark.parametrize("body", ["", "<html></html>", "\x00\xff garbage", '{"error":"login"}'])
+@pytest.mark.parametrize("command", [("search", "--city", "Brasov"), ("detail", DETAIL)])
+def test_200_with_unrecognised_page_is_drift_not_ok(run, body, command):
+    run.replies[SEARCH] = run.replies[DETAIL] = (200, {}, body)
+    code, response = run(*command, "--json")
+    assert response["ok"] is False and code == 4, response
+
+
+@pytest.mark.parametrize("status", [500, 502, 503, 504])
+def test_server_error_backs_off_and_refuses_next_read_offline(run, status):
+    run.replies[DETAIL] = (status, {}, "")
+    code, response = run("detail", DETAIL, "--json")
+    assert (code, response["error"]["retryable"]) == (4, True)
+    calls = list(run.calls)
+    code, response = run("detail", DETAIL, "--json")
+    assert code == 4 and run.calls == calls and "backoff" in response["error"]["message"]

@@ -135,9 +135,12 @@ def atomic_json(path, data):
 
 def read_json(path):
     try:
-        return json.loads(path.read_text())
+        value = json.loads(path.read_text())
     except FileNotFoundError:
         return None
+    if not isinstance(value, dict):
+        raise ValueError("state file is not a JSON object")
+    return value
 
 
 def retry_until(headers, default):
