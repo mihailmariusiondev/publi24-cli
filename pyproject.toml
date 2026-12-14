@@ -10,7 +10,7 @@ license-files = ["LICENSE"]
 description = "Client for public Publi24 real-estate listings, plus own-account ads, messages and ad edits."
 readme = "README.md"
 requires-python = ">=3.11.5"
-dependencies = ["beautifulsoup4==4.14.3", "soupsieve>=4.0", "yt-dlp==2026.11.23"]
+dependencies = ["beautifulsoup4==4.14.3", "soupsieve>=4.0", "cli-session @ git+https://github.com/mihailmariusiondev/cli-session@d0191d84df6c54dd45d630f32ee0822e11e2d185"]
 
 [project.scripts]
 publi24 = "publi24.cli:main"

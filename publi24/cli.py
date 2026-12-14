@@ -427,10 +427,10 @@ def selftest(live):
     return {"live": live, "rows": rows}
 
 
-def account_command(client, args, settings, warnings):
+def account_command(client, args, warnings):
     name = args.command
     if name == "auth-import":
-        return account.import_session(client, settings), "ok"
+        return account.import_session(client), "ok"
     if name == "auth-status":
         return account.status(client), "ok"
     if name == "my-ads":
@@ -531,7 +531,7 @@ def main(argv=None, *, min_interval=0, history_path=None, client_type=Client):
             if data["status"] != 200:
                 outcome = "not_found"
         elif args.command in ACCOUNT:
-            data, outcome = account_command(client, args, settings, warnings)
+            data, outcome = account_command(client, args, warnings)
         elif args.command == "selftest":
             data = selftest(args.live)
             if any(row["status"] == "fail" for row in data["rows"]):

@@ -39,13 +39,14 @@ record observed prices from the time the snapshots are taken.
 
 ## Your own account
 
-`publi24 auth-import` once (a logged-in Chrome profile's cookie file is read, no
-browser is started), then `auth-status` offline. `my-ads` lists ads (`--list
+`publi24 auth-import` first (a logged-in Chrome profile's cookie file is read, no
+browser is started; later logins and clearances are re-read automatically), then `auth-status` offline. `my-ads` lists ads (`--list
 inactive|waiting|rejected`); its `id` goes to `ad`, `stats --days N`, `edit-ad`
 and the `photo-*` commands, its `public_id` to `inbox --ad` and `reply --ad`.
 Every write prints the exact request and sends only with `--confirm`: show the
 preview to the owner first. `edit-ad` takes `--price` and `--description` or
 `--description-file`; with `--confirm` it reads the form back (`verified`).
 Exit 5 on an account command is Cloudflare: stop, open publi24.ro once in that
-Chrome so its cookies refresh, `auth-import` again after the cooldown. Exit 3
-means the login ended: same fix. Not implemented: reading one conversation.
+Chrome so its cookies refresh; the CLI re-reads them itself after the cooldown.
+Exit 3 means the login ended or Chrome holds another account: log in again in
+that Chrome (`auth-import` switches accounts on purpose). Not implemented: reading one conversation.

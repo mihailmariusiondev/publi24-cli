@@ -7,8 +7,13 @@ import time
 import types
 from urllib.error import URLError
 from urllib.parse import parse_qsl
+from urllib.request import Request
 
+import cli_session.jar
+import cli_session.pacing
+import cli_session.session
 import pytest
+from cli_session import read_jar, save_jar
 
 from publi24 import account, cli, editform, http
 
@@ -85,41 +90,50 @@ class Reply:
         pass
 
 
+def entry(name, value, domain=".publi24.ro"):
+    return {"name": name, "value": value, "domain": domain, "path": "/", "secure": True, "expires": int(time.time()) + 86400}
+
+
 @pytest.fixture
 def acct(tmp_path, monkeypatch, capsys):
     for name in ("CONFIG", "CACHE", "STATE", "DATA"):
         monkeypatch.setenv(f"XDG_{name}_HOME", str(tmp_path / name.lower()))
+    profile = tmp_path / "chrome"
+    profile.mkdir()
+    (profile / "Last Version").write_text("150.0.1.2\n")
+    monkeypatch.setenv("PUBLI24_CHROME_PROFILE", str(profile))
     monkeypatch.setattr(http.time, "sleep", lambda seconds: None)
-    cookies, agent = account.files()
-    jar = CookieJar()
-    jar.set_cookie(Cookie(0, ".ASPXAUTH", "secret-login", None, False, "www.publi24.ro", True, False, "/", True, True,
-                          int(time.time()) + 86400, False, None, None, {}))
-    from http.cookiejar import MozillaCookieJar
-    saved = MozillaCookieJar()
-    for c in jar:
-        saved.set_cookie(c)
-    account.save(saved, cookies)
-    agent.write_text(AGENT)
+    chrome = []  # what the owner Chrome's profile holds for publi24.ro
+    monkeypatch.setattr(cli_session.jar, "chrome_cookies", lambda *a, **k: list(chrome))  # never the host's real profile
+    save_jar(account.files()[0], [entry(".ASPXAUTH", "secret-login", "www.publi24.ro"), entry("cf_clearance", "old")])
     seen, routes = [], {("GET", "/robots.txt"): (200, {}, "User-agent: *\nDisallow: /Account/\n")}
 
-    class Opener:
+    def answer(method, url, data, headers):
+        seen.append({"method": method, "url": url, "data": data, "headers": {k.lower(): v for k, v in headers.items() if v is not None}})
+        reply = routes[(method, url.split("publi24.ro", 1)[1].split("?")[0])]
+        reply = reply(seen[-1]) if callable(reply) else reply
+        if isinstance(reply, Exception):
+            raise reply
+        return reply
+
+    class Opener:  # the public reads (robots.txt) still go over urllib
         def open(self, request, timeout):
-            parts = request.full_url.split("publi24.ro", 1)[1]
-            seen.append({"method": request.get_method(), "url": request.full_url, "data": request.data,
-                         "headers": {k.lower(): v for k, v in request.header_items()}})
-            reply = routes[(request.get_method(), parts.split("?")[0])]
-            reply = reply(seen[-1]) if callable(reply) else reply
-            if isinstance(reply, Exception):
-                raise reply
-            return Reply(*reply)
+            return Reply(*answer(request.get_method(), request.full_url, request.data, dict(request.header_items())))
+
+    def send(jar, method, url, headers, body=None, **_):  # cli_session's socket layer
+        request = Request(url)
+        jar.add_cookie_header(request)
+        code, reply_headers, text = answer(method, url, body, {**headers, **dict(request.header_items())})
+        return code, {k.lower(): v for k, v in reply_headers.items()}, text if isinstance(text, bytes) else str(text).encode()
 
     monkeypatch.setattr(http, "build_opener", lambda *handlers: Opener())
+    monkeypatch.setattr(cli_session.session, "send", send)
 
     def call(*args):
         code = cli.main([*args, "--json"])
         return code, json.loads(capsys.readouterr().out)
 
-    call.seen, call.routes = seen, routes
+    call.seen, call.routes, call.chrome = seen, routes, chrome
     return call
 
 
@@ -135,9 +149,10 @@ def edit_routes(acct, post=(302, {"Location": "/promo"}, "")):
 
 
 def test_import_copies_only_publi24_cookies_and_the_chrome_version(tmp_path, monkeypatch, acct):
-    profile = tmp_path / "chrome"
+    profile = tmp_path / "chrome152"
     profile.mkdir()
     (profile / "Last Version").write_text("152.0.1234.5\n")
+    account.files()[1].write_text('["old-ad"]')
     mine = lambda name, domain: Cookie(0, name, "v-" + name, None, False, domain, True, False, "/", True, True, None, True, None, None, {})
     jar = CookieJar()
     for name, domain in ((".ASPXAUTH", "www.publi24.ro"), ("cf_clearance", ".publi24.ro"), ("other", ".example.com")):
@@ -147,7 +162,7 @@ def test_import_copies_only_publi24_cookies_and_the_chrome_version(tmp_path, mon
     monkeypatch.setitem(sys.modules, "yt_dlp.cookies", module)
     monkeypatch.setenv("PUBLI24_CHROME_PROFILE", str(profile))
     code, out = acct("auth-import")
-    assert code == 0 and out["data"]["logged_in"] is True
+    assert code == 0 and out["data"]["logged_in"] is True and not account.files()[1].exists()  # another account may be behind it now
     assert out["data"]["cookie_names"] == [".ASPXAUTH", "cf_clearance"]
     assert out["data"]["user_agent"].endswith("Chrome/152.0.0.0 Safari/537.36")
     assert oct(os.stat(account.files()[0]).st_mode & 0o777) == "0o600"
@@ -178,7 +193,7 @@ def test_import_without_a_login_fails_with_exit_3(tmp_path, monkeypatch, acct):
 
 def test_status_is_offline_and_hides_values(acct):
     code, out = acct("auth-status")
-    assert code == 0 and out["data"]["cookie_names"] == [".ASPXAUTH"] and out["data"]["user_agent"] == AGENT
+    assert code == 0 and out["data"]["cookie_names"] == [".ASPXAUTH", "cf_clearance"] and out["data"]["user_agent"] == AGENT
     assert "secret-login" not in json.dumps(out) and acct.seen == []
     code, out = acct("doctor")
     assert out["data"]["auth_source"] == "chrome-cookies"
@@ -373,3 +388,122 @@ def test_robots_deny_stops_an_account_route(acct):
     acct.routes[("GET", "/robots.txt")] = (200, {}, "User-agent: *\nDisallow: /pagini-personale\n")
     code, out = acct("my-ads")
     assert (code, out["error"]["code"]) == (5, "robots_denied") and len(acct.seen) == 1
+
+
+# ---- session renewal, cooldown, headers ------------------------------------------------------------------
+
+CHALLENGE = (403, {"cf-mitigated": "challenge"}, "<title>Just a moment...</title>")
+LOGGED_OUT = (302, {"Location": "/Account/LogOn?ReturnUrl=%2Fpagini-personale"}, "")
+
+
+def by_cookie(cookie, good, bad):
+    """Answers `good` to a request carrying `cookie`, `bad` to any other."""
+    return lambda request: good if cookie in request["headers"]["cookie"] else bad
+
+
+def own_ads(acct):
+    return [r for r in acct.seen if r["url"].endswith("/pagini-personale")]
+
+
+def clock(tmp_path):
+    return json.loads((tmp_path / "state" / "publi24" / "clock.json").read_text())
+
+
+def test_a_challenged_read_takes_the_new_clearance_from_chrome_and_repeats_once(acct, tmp_path):
+    account.files()[1].write_text(json.dumps([GUID]))  # an ad this CLI saw on the saved account
+    acct.chrome[:] = [entry("cf_clearance", "new"), entry(".ASPXAUTH", "secret-login", "www.publi24.ro")]
+    acct.routes[("GET", "/pagini-personale")] = by_cookie("cf_clearance=new", (200, {}, ADS), CHALLENGE)
+    code, out = acct("my-ads")
+    sent_cookies = [r["headers"]["cookie"] for r in own_ads(acct)]
+    assert code == 0 and out["data"]["rows"][0]["id"] == GUID
+    assert ["cf_clearance=old" in c for c in sent_cookies] == [True, False, False] and len(sent_cookies) == 3  # stale, same-account check, repeat
+    assert {e["name"]: e["value"] for e in read_jar(account.files()[0])}["cf_clearance"] == "new"
+    assert oct(os.stat(account.files()[0]).st_mode & 0o777) == "0o600" and clock(tmp_path)["until"] == 0
+    assert out["data"]["requests"] == 4  # robots + the three
+
+
+def test_a_logged_out_read_takes_the_new_login_from_chrome_and_repeats_once(acct):
+    acct.chrome[:] = [entry(".ASPXAUTH", "newer-login", "www.publi24.ro")]
+    acct.routes[("GET", "/pagini-personale")] = by_cookie(".ASPXAUTH=newer-login", (200, {}, ADS), LOGGED_OUT)
+    code, out = acct("my-ads")
+    assert code == 0 and len(own_ads(acct)) == 3
+    assert "secret-login" not in account.files()[0].read_text() and "newer-login" in account.files()[0].read_text()
+
+
+def test_the_same_cookies_in_chrome_mean_a_cooldown_and_no_repeat(acct, tmp_path):
+    acct.chrome[:] = [entry("cf_clearance", "old"), entry(".ASPXAUTH", "secret-login", "www.publi24.ro")]
+    acct.routes[("GET", "/pagini-personale")] = CHALLENGE
+    code, out = acct("my-ads")
+    assert (code, out["error"]["code"]) == (5, "blocked") and len(own_ads(acct)) == 1
+    state = clock(tmp_path)
+    assert state["reason"] == "challenge" and 21000 < state["until"] - time.time() <= 21600
+    n = len(acct.seen)
+    assert acct("my-ads")[0] == 5 and len(acct.seen) == n  # refused locally during the cooldown
+
+
+def test_a_write_is_never_repeated(acct, tmp_path):
+    edit_routes(acct, post=CHALLENGE)
+    acct.chrome[:] = [entry("cf_clearance", "new")]
+    code, out = acct("edit-ad", GUID, "--price", "1", "--confirm")
+    assert code == 5 and len(sent(acct)) == 1 and clock(tmp_path)["reason"] == "challenge"
+    os.unlink(tmp_path / "state" / "publi24" / "clock.json")
+    edit_routes(acct, post=LOGGED_OUT)
+    acct.chrome[:] = [entry(".ASPXAUTH", "newer-login", "www.publi24.ro")]
+    code, out = acct("edit-ad", GUID, "--price", "1", "--confirm")
+    assert (code, out["error"]["code"]) == (3, "auth_required") and len(sent(acct)) == 2  # one more POST, not two
+
+
+@pytest.mark.parametrize("answer, code", [(LOGGED_OUT, 3), (CHALLENGE, 5)])
+def test_chrome_signed_in_as_another_account_is_refused(acct, answer, code):
+    account.files()[1].write_text('["someone-elses-ad"]')
+    acct.chrome[:] = [entry("cf_clearance", "new"), entry(".ASPXAUTH", "other-login", "www.publi24.ro")]
+    acct.routes[("GET", "/pagini-personale")] = by_cookie("cf_clearance=new", (200, {}, ADS), answer)  # the other account lists a different ad
+    got, out = acct("my-ads")
+    assert got == code and len(own_ads(acct)) == 2  # the saved session's try and the check, no repeat
+    assert "secret-login" in account.files()[0].read_text() and "other-login" not in account.files()[0].read_text()
+    if code == 3:
+        assert "another Publi24 account" in out["error"]["message"]
+
+
+def test_a_server_error_starts_the_short_backoff(acct, tmp_path):
+    acct.routes[("GET", "/pagini-personale")] = (503, {"Retry-After": "120"}, "")
+    code, out = acct("my-ads")
+    assert (code, out["error"]["retryable"]) == (4, True) and 100 < clock(tmp_path)["until"] - time.time() <= 120
+    n = len(acct.seen)
+    assert acct("my-ads")[0] == 4 and len(acct.seen) == n
+
+
+def test_the_clock_file_of_the_public_reads_is_the_cooldown_and_an_old_one_lapses(acct, tmp_path):
+    path = tmp_path / "state" / "publi24" / "clock.json"
+    path.parent.mkdir(parents=True)
+    acct.routes[("GET", "/pagini-personale")] = (200, {}, ADS)
+    path.write_text(json.dumps({"last": 152476.7, "until": time.time() + 600, "reason": "challenge"}))  # the shape older versions wrote
+    assert acct("my-ads")[0] == 5 and own_ads(acct) == []
+    path.write_text(json.dumps({"last": 152476.7, "until": 1, "reason": "challenge"}))
+    assert acct("my-ads")[0] == 0
+
+
+def test_requests_carry_matching_client_hints_and_the_ajax_ones_look_like_fetch(acct):
+    acct.routes[("GET", "/pagini-personale")] = (200, {}, ADS)
+    acct.routes[("GET", "/mapi/Statistics/PrivateStatisticsForArticle")] = (200, {}, json.dumps(STATS))
+    acct("my-ads")
+    acct("stats", GUID)
+    page, ajax = own_ads(acct)[0]["headers"], acct.seen[-1]["headers"]
+    for headers in (page, ajax):
+        assert "Chrome/150.0.0.0" in headers["user-agent"] and '"Google Chrome";v="150"' in headers["sec-ch-ua"]
+        assert headers["sec-ch-ua-platform"] == '"Linux"' and headers["sec-ch-ua-mobile"] == "?0"
+    assert "sec-fetch-mode" not in page and ajax["sec-fetch-mode"] == "cors" and "sec-fetch-user" not in ajax
+
+
+def test_a_captcha_widget_on_a_form_page_is_not_a_challenge():
+    widget = b'<div class="g-recaptcha" data-sitekey="k"></div>'
+    assert account.classify(cli_session.session.Reply(200, {}, widget)) == "ok"
+    assert account.classify(cli_session.session.Reply(200, {}, b"<title>Just a moment...</title>")) == "logged_out"
+    assert account.classify(cli_session.session.Reply(403, {}, b"")) == "logged_out"  # a bare 403 may be a stale clearance too
+    assert account.classify(cli_session.session.Reply(429, {}, b"")) == "rate_limited"
+
+
+def test_other_cookies_changing_in_chrome_do_not_trigger_a_renewal(acct):
+    acct.chrome[:] = [entry("cf_clearance", "old"), entry(".ASPXAUTH", "secret-login", "www.publi24.ro"), entry("OnlineStatus", "other")]
+    acct.routes[("GET", "/pagini-personale")] = CHALLENGE
+    assert acct("my-ads")[0] == 5 and len(own_ads(acct)) == 1  # no same-account check, no repeat

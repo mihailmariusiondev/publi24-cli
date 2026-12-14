@@ -49,7 +49,7 @@ comma-grouped prices.
 ## Your own account
 
 ```sh
-publi24 auth-import            # once: copies the publi24.ro cookies from a logged-in Chrome profile's files
+publi24 auth-import            # copies the publi24.ro cookies from a logged-in Chrome profile's files
 publi24 my-ads --json          # status, days left, views, phone reveals, messages
 publi24 stats "$AD_ID" --days 30 --json
 publi24 inbox --json           # --sent, --unread, --ad PUBLIC_ID
@@ -59,14 +59,17 @@ publi24 photo-add "$AD_ID" photo.jpg | photo-remove "$AD_ID" PICTURE_ID | photo-
 publi24 reply CONVERSATION_ID --ad PUBLIC_ID --title "Ad title" --text "Hello"
 ```
 
-`auth-import` needs `yt-dlp` (a dependency) to read Chrome's cookie file, the Chrome
-profile in `PUBLI24_CHROME_PROFILE` and a login there. The session then renews
-from the site's own answers. Cloudflare protects the account pages: its clearance
-cookie is copied together with Chrome's user agent (built from the profile's
-version file, or `PUBLI24_USER_AGENT`). The client does not solve or forge
-challenges. On a challenge (exit 5) it starts the cooldown; open publi24.ro once in
-that Chrome so its cookies refresh, then run `auth-import` again. Redirects to the
-login page end in exit 3. Every write (`edit-ad`, `reply`, `photo-add`,
+`auth-import` reads Chrome's cookie file (through `cli-session`) from the profile in
+`PUBLI24_CHROME_PROFILE`, which must hold a login. Requests then carry that Chrome's
+TLS fingerprint, user agent (built from the profile's version file, or
+`PUBLI24_USER_AGENT`) and Client Hints, which Cloudflare ties to its clearance
+cookie. A read the site answers logged-out or with a challenge re-reads the profile's
+cookies once and is repeated once, never a write; the swap happens only when Chrome's
+own-ads page lists an ad this CLI has seen on the saved account (`auth-import` resets
+that, so it is also how to switch accounts). The client does not solve or forge
+challenges: with the same cookies in Chrome it starts the cooldown (exit 5); open
+publi24.ro once in that Chrome so its cookies refresh and retry after the cooldown.
+Redirects to the login page that Chrome's cookies do not fix end in exit 3. Every write (`edit-ad`, `reply`, `photo-add`,
 `photo-remove`, `photo-order`) prints the exact request and sends nothing unless
 `--confirm` is given. `edit-ad` rebuilds the site's own form submission (price and
 description changed, everything else as the page holds it) and reads the form back

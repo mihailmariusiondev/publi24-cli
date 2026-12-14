@@ -13,7 +13,7 @@ import tempfile
 import time
 from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qsl, urlsplit
-from urllib.request import HTTPCookieProcessor, HTTPRedirectHandler, ProxyHandler, Request, build_opener
+from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
 from importlib.metadata import version
 
@@ -157,10 +157,10 @@ def retry_until(headers, default):
     return time.time() + default
 
 
-def send(method, url, data=None, headers=None, jar=None):
-    """One request, no redirects. A cookie jar (own-account calls) is sent and updated from Set-Cookie."""
-    opener = build_opener(ProxyHandler({}), NoRedirect(), *([HTTPCookieProcessor(jar)] if jar is not None else []))
-    request = Request(url, data=data, method=method, headers={"User-Agent": f"{AGENT}/{VERSION}", **(headers or {})})
+def get(url):
+    """One anonymous GET, no redirects."""
+    opener = build_opener(ProxyHandler({}), NoRedirect())
+    request = Request(url, method="GET", headers={"User-Agent": f"{AGENT}/{VERSION}"})
     try:
         response = opener.open(request, timeout=30)
     except HTTPError as exc:
@@ -169,8 +169,12 @@ def send(method, url, data=None, headers=None, jar=None):
         return response.code, response.headers, response.read(10_000_001)
 
 
-def get(url):
-    return send("GET", url)
+def is_challenge(headers, raw):
+    """Cloudflare's challenge (header or page marker); the same test for public reads and own-account calls."""
+    sample = raw[:24000].lower()
+    return (headers.get("cf-mitigated", "").lower() == "challenge" or
+            any(marker in sample for marker in (b"<title>just a moment", b"<title>attention required", b"window._cf_chl_opt",
+                                                b"captcha-delivery.com/captcha", b"<title>access denied", b"<title>captcha")))
 
 
 class Client:
@@ -208,27 +212,23 @@ class Client:
                 raise Failure(5, "Site cooldown until " + stamp(clock["until"]))
             yield clock
 
-    def exchange(self, clock, method, url, data=None, headers=None, jar=None):
-        """Pace, send and classify one request (inside gate()). Challenges and 403/429 start the cooldown."""
+    def exchange(self, clock, url):
+        """Pace, send and classify one anonymous GET (inside gate()). Challenges and 403/429 start the cooldown."""
         delay = max(self.min_interval, random.uniform(1, 2), self.policy.delay if self.policy else 0)
-        elapsed = time.monotonic() - clock.get("last", 0)
+        elapsed = time.time() - clock.get("last", 0)  # wall clock, like cli-session's pacer, which shares this file
         if 0 <= elapsed < delay:
             time.sleep(delay - elapsed)
-        atomic_json(self.clock, {"last": time.monotonic()})
+        atomic_json(self.clock, {"last": time.time()})
         try:
             self.requests += 1
-            status, headers, raw = get(url) if jar is None and method == "GET" else send(method, url, data, headers, jar)
+            status, headers, raw = get(url)
         except (URLError, OSError) as exc:
             raise Failure(4, "Publi24 connection failed", retryable=True) from exc
         finally:
-            clock = {"last": time.monotonic()}
+            clock = {"last": time.time()}
             atomic_json(self.clock, clock)
         sample = raw[:24000].lower()
-        challenge = (headers.get("cf-mitigated", "").lower() == "challenge" or
-                     any(marker in sample for marker in (b"<title>just a moment",
-                         b"<title>attention required", b"window._cf_chl_opt",
-                         b"captcha-delivery.com/captcha", b"<title>access denied",
-                         b"<title>captcha")))
+        challenge = is_challenge(headers, raw)
         if status in (403, 429) or challenge:
             clock["until"] = retry_until(headers, 3600 if status == 429 else 21600)
             clock["reason"] = "challenge" if challenge else f"HTTP {status}"
@@ -257,7 +257,7 @@ class Client:
                 if cached and time.time() - cached["time"] <= self.max_age:
                     self.cache_hits += 1
                     return cached
-            status, headers, raw, sample = self.exchange(clock, "GET", url)
+            status, headers, raw, sample = self.exchange(clock, url)
             if status not in (200, 404, 410) or len(raw) > 10_000_000:
                 raise Failure(4, f"Unexpected Publi24 response (HTTP {status})",
                               retryable=status >= 500)
@@ -269,12 +269,11 @@ class Client:
             atomic_json(entry, result)
             return result
 
-    def account(self, method, url, data=None, headers=None, jar=None):
-        """Own-account request: robots-checked like every route, same clock and cooldown. Returns (status, headers, body bytes)."""
+    def account(self, url, run):
+        """Own-account request: robots-checked like every route; `run()` sends it inside the gate, so the lock, the clock file and the cooldown are the public reads'."""
         if self.policy is None:
             self.policy = Robots(self.fetch(ROBOTS)["body"])
         if not self.policy.allows(url):
             raise Failure(5, "robots.txt disallows this route", "robots_denied")
-        with self.gate() as clock:
-            status, headers, raw, _ = self.exchange(clock, method, url, data, headers, jar)
-            return status, headers, raw
+        with self.gate():
+            return run()

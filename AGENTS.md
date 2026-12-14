@@ -11,11 +11,11 @@ Skill: `skill/SKILL.md`
 | Build | `uv build` |
 
 ## Runtime
-- `uv`, Python >=3.11.5; dependency `beautifulsoup4`.
+- `uv`, Python >=3.11.5; dependencies `beautifulsoup4`, `cli-session` (curl_cffi and yt-dlp come with it).
 
 ## Gotchas
 - Tests run with sockets disabled (`--disable-socket`) on synthetic responses.
 - `PUBLI24_MAX_AGE` and `PUBLI24_MIN_INTERVAL`: environment first, then `${XDG_CONFIG_HOME:-~/.config}/publi24/config`. Cache, state and history use the other XDG dirs under `publi24/`.
 - Public reads are anonymous GETs, robots.txt obeyed for every route; exit 5 means blocked, stop and honor the cooldown.
-- `publi24/account.py` is the only authenticated code: the session is Chrome's publi24.ro cookies copied once by `auth-import` (yt-dlp reads the profile file; `${XDG_DATA_HOME}/publi24/cookies.txt`, 0600) plus that Chrome's UA, over plain urllib with the same clock and cooldown. Cloudflare's clearance cookie travels with it; a challenge ends in exit 5, the fix is to open publi24.ro in that Chrome and re-import. `publi24/editform.py` replays the edit page's `$('#id').val()` script to rebuild the browser's form submission. Writes preview unless `--confirm`; never send one to test.
+- `publi24/account.py` is the only authenticated code, on `cli-session` (pinned commit in `pyproject.toml`): the session is Chrome's publi24.ro cookies (`auth-import`; `${XDG_DATA_HOME}/publi24/cookies.json`, 0600) sent with that Chrome's TLS fingerprint, UA and Client Hints, through the public reads' lock, `clock.json` and cooldown. A GET answered logged-out or with a challenge re-reads the profile's cookies once and repeats once, only if Chrome's own-ads page shares an ad id with `ads.json` (the ids `my-ads` saw; no cookie carries an account id); a write is never repeated; the same cookies in Chrome mean the cooldown, exit 5. `auth-import` is also the deliberate account switch. `publi24/editform.py` replays the edit page's `$('#id').val()` script to rebuild the browser's form submission. Writes preview unless `--confirm`; never send one to test.
 - `--live` (doctor, drift, selftest) and `scripts/differential.py` hit the real site: manual only.

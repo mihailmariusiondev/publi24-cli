@@ -2,7 +2,7 @@
 PUBLI24_MAX_AGE=300
 # Minimum seconds between requests. The site policy and client limits still apply.
 PUBLI24_MIN_INTERVAL=0
-# Own-account commands: the Chrome user-data directory that is logged in to publi24.ro (read once by auth-import).
+# Own-account commands: the Chrome user-data directory that is logged in to publi24.ro (read by auth-import and by the automatic renewal).
 PUBLI24_CHROME_PROFILE=~/.config/google-chrome
 # Optional: that Chrome's exact user agent. Empty means Chrome's reduced UA built from the profile's version file.
 PUBLI24_USER_AGENT=

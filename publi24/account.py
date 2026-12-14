@@ -1,24 +1,23 @@
 """Own-account commands: session, ads, stats, inbox, ad edits and photos.
 
-The session is the owner's own Chrome cookies, copied once from the profile files on disk (`auth-import`) and
-then kept up to date from the site's Set-Cookie answers. The CLI never starts or talks to a browser. Requests
-go through the same clock, robots check and cooldown as the public reads. Every write is a preview unless
-`--confirm`; a preview only reads.
+The session is the owner's own Chrome cookies, copied from the profile files on disk (`auth-import`) and kept
+up to date by cli-session: requests carry that Chrome's TLS fingerprint and user agent; a GET the site answers
+logged-out or with a challenge re-reads the profile's cookies once and is repeated once (never a write). The CLI
+never starts or talks to a browser. Requests go through the same lock, clock file, robots check and cooldown as
+the public reads. Every write is a preview unless `--confirm`; a preview only reads.
 """
-from http.cookiejar import MozillaCookieJar
 import json
-import os
 from pathlib import Path
 import re
 import secrets
-import tempfile
 import time
 from urllib.parse import quote_plus, urlencode, urlsplit
 
 from bs4 import BeautifulSoup
+from cli_session import Blocked, LoggedOut, Pacer, Reply, Session, chrome_cookies, chrome_major, jar_from_entries, read_jar, renew_from_chrome, save_jar, user_agent
 
 from . import editform
-from .http import ORIGIN, Failure, stamp, xdg
+from .http import ORIGIN, Failure, config, is_challenge, stamp, xdg
 
 GUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 ROUTES = {  # method -> allowed own-account paths
@@ -46,6 +45,11 @@ def route(method, url):
 
 # ---- session ----------------------------------------------------------------------------------------------
 
+DOMAIN = "publi24.ro"
+SESSION = {".ASPXAUTH", "cf_clearance"}  # the cookies a renewal compares and replaces: the login and Cloudflare's clearance
+LOGIN_REDIRECT = re.compile(r"login|/Account/", re.I)
+
+
 def login_failure(message, next_step):
     exc = Failure(3, message, "auth_required")
     exc.next_step = next_step
@@ -54,89 +58,135 @@ def login_failure(message, next_step):
 
 def files():
     data = xdg("XDG_DATA_HOME", ".local/share")
-    return data / "cookies.txt", data / "agent.txt"
+    return data / "cookies.json", data / "ads.json"
 
 
-def save(jar, path):
-    """Atomic and 0600: the file holds the login."""
-    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    fd, temporary = tempfile.mkstemp(dir=path.parent)
-    os.close(fd)
+def profile():
+    return Path(config()[1].get("PUBLI24_CHROME_PROFILE") or "~/.config/google-chrome").expanduser()
+
+
+def headers_for(extra=None):
+    """Chrome's own request headers: Cloudflare ties its clearance cookie to the browser's UA, and the Client Hints must agree with it."""
+    agent = config()[1].get("PUBLI24_USER_AGENT") or user_agent(profile())
+    found = re.search(r"Chrome/(\d+)", agent)
+    major = found[1] if found else chrome_major(profile())
+    base = {"User-Agent": agent, "Accept-Language": "ro-RO,ro;q=0.9", "Sec-CH-UA-Platform": '"Linux"', "Sec-CH-UA-Mobile": "?0",
+            "Sec-CH-UA": f'"Chromium";v="{major}", "Google Chrome";v="{major}", "Not-A.Brand";v="24"'}
+    if "X-Requested-With" in (extra or {}):  # a fetch() from the page, not a navigation
+        base |= {"Sec-Fetch-Dest": "empty", "Sec-Fetch-Mode": "cors", "Sec-Fetch-Site": "same-origin", "Sec-Fetch-User": None, "Upgrade-Insecure-Requests": None}
+    return base | (extra or {})
+
+
+def classify(reply):
+    """cli-session verdicts. A challenge or 403 is «logged_out»: the owner Chrome may hold a newer clearance cookie."""
+    if is_challenge(reply.headers, reply.body) or reply.status in (401, 403) or (
+            reply.status in (301, 302, 303, 307) and LOGIN_REDIRECT.search(reply.headers.get("location", ""))):
+        return "logged_out"
+    return "rate_limited" if reply.status == 429 else "ok"
+
+
+def ad_ids(html):
+    return {box["data-desktop-id"] for box in BeautifulSoup(html, "html.parser").select("input[data-desktop-id]")}
+
+
+def known_ads():
     try:
-        jar.save(temporary, ignore_discard=True, ignore_expires=True)
-        os.replace(temporary, path)
-    finally:
-        Path(temporary).unlink(missing_ok=True)
+        return set(json.loads(files()[1].read_text()))
+    except (OSError, ValueError, TypeError):
+        return set()
 
 
-def user_agent(profile, settings):
-    """Cloudflare ties its clearance cookie to the browser's UA, so the CLI sends Chrome's (reduced) UA string."""
-    if settings.get("PUBLI24_USER_AGENT"):
-        return settings["PUBLI24_USER_AGENT"]
-    try:
-        major = (Path(profile) / "Last Version").read_text().split(".")[0]
-    except OSError:
-        raise Failure(1, "Chrome version unreadable. Set PUBLI24_USER_AGENT to that Chrome's user agent.") from None
-    return f"Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/{major}.0.0.0 Safari/537.36"
+def session(client):
+    """A cli-session Session on the clock file the public reads use. Its renewal replaces the saved cookies with the owner Chrome's only
+    when that Chrome's own-ads page lists an ad this CLI has seen on the saved account: no cookie carries an account id, the ad ids are
+    what the pages give."""
+    jar = files()[0]
+    delay = max(client.min_interval, client.policy.delay if client.policy else 0)
+
+    def same_account(_saved, fresh):
+        try:
+            status, headers, body = site.send(jar_from_entries(fresh), "GET", ORIGIN + "/pagini-personale", headers_for())
+        except OSError:
+            return False
+        known = known_ads()
+        site.refused = status != 200 or classify(Reply(status, headers, body)) != "ok" or bool(known and not known & ad_ids(body.decode("utf-8-sig", errors="replace")))
+        return not site.refused
+
+    site = Session(Pacer(client.clock, (max(1, delay), max(2, delay))), jar, profile(), classify=classify,
+                   renew=lambda: renew_from_chrome(jar, profile(), DOMAIN, names=SESSION, same_account=same_account))
+    site.refused, send = False, site.send
+
+    def counted(*args):
+        client.requests += 1
+        return send(*args)
+
+    site.send = counted
+    return site
 
 
-def import_session(client, settings):
-    """One-time bootstrap: copy the publi24.ro cookies of a logged-in Chrome profile from its files on disk."""
-    profile = Path(settings.get("PUBLI24_CHROME_PROFILE") or "~/.config/google-chrome").expanduser()
-    from yt_dlp.cookies import extract_cookies_from_browser  # reads and decrypts Chrome's cookie database file
-    try:
-        source = extract_cookies_from_browser("chrome", str(profile / "Default"))  # not the user-data dir: yt-dlp would take the newest Cookies of any profile
-    except Exception as exc:  # yt-dlp raises plain errors for a missing or unreadable profile
-        raise Failure(1, f"Chrome cookies unreadable ({type(exc).__name__}). Check PUBLI24_CHROME_PROFILE.") from None
-    cookies, agent = files()
-    jar = MozillaCookieJar()
-    for cookie in source:
-        if cookie.domain.lstrip(".").endswith("publi24.ro"):
-            if cookie.expires and cookie.expires > 1e14:  # yt-dlp hands over Chrome's raw microseconds since 1601
-                cookie.expires = cookie.expires // 1_000_000 - 11644473600
-            jar.set_cookie(cookie)
-    if not any(c.name == ".ASPXAUTH" for c in jar):
-        raise login_failure("That Chrome profile holds no Publi24 login.", "Log in to publi24.ro in that Chrome, then run publi24 auth-import.")
-    save(jar, cookies)
-    agent.write_text(user_agent(profile, settings))
+def import_session(client):
+    """Bootstrap or deliberate account switch: copy the publi24.ro cookies of a logged-in Chrome profile from its files on disk."""
+    fresh = chrome_cookies(profile(), DOMAIN)
+    if not any(e["name"] == ".ASPXAUTH" for e in fresh):
+        raise login_failure("That Chrome profile holds no Publi24 login (or its cookie store is unreadable).",
+                            "Log in to publi24.ro in that Chrome and check PUBLI24_CHROME_PROFILE, then run publi24 auth-import.")
+    cookies, ads = files()
+    save_jar(cookies, fresh)
+    ads.unlink(missing_ok=True)  # the saved account is whoever Chrome holds now
     return status(client)
 
 
 def status(client):
-    cookies, agent = files()
-    if not cookies.exists():
+    cookies = files()[0]
+    entries = read_jar(cookies)
+    if not entries:
         return {"logged_in": False, "cookie_names": [], "file": str(cookies)}
-    jar = MozillaCookieJar(str(cookies))
-    jar.load(ignore_discard=True, ignore_expires=True)
     now = time.time()
-    login = next((c for c in jar if c.name == ".ASPXAUTH"), None)
-    clearance = next((c for c in jar if c.name == "cf_clearance"), None)
-    return {"logged_in": bool(login and (not login.expires or login.expires > now)),
-            "login_expires_utc": stamp(login.expires) if login and login.expires else None,
-            "clearance_expires_utc": stamp(clearance.expires) if clearance and clearance.expires else None,
-            "cookie_names": sorted(c.name for c in jar), "file": str(cookies),
-            "user_agent": agent.read_text() if agent.exists() else None}
+    login = next((e for e in entries if e["name"] == ".ASPXAUTH"), None)
+    clearance = next((e for e in entries if e["name"] == "cf_clearance"), None)
+    return {"logged_in": bool(login and (login["expires"] <= 0 or login["expires"] > now)),
+            "login_expires_utc": stamp(login["expires"]) if login and login["expires"] > 0 else None,
+            "clearance_expires_utc": stamp(clearance["expires"]) if clearance and clearance["expires"] > 0 else None,
+            "cookie_names": sorted(e["name"] for e in entries), "file": str(cookies),
+            "user_agent": headers_for()["User-Agent"]}
 
 
-def session():
-    cookies, agent = files()
-    if not cookies.exists() or not agent.exists():
-        raise login_failure("No saved Publi24 session.", "Run publi24 auth-import.")
-    jar = MozillaCookieJar(str(cookies))
-    jar.load(ignore_discard=True, ignore_expires=True)
-    return jar, agent.read_text(), cookies
+def stopped(site, stop):
+    """The Failure for a cli-session stop. A challenge Chrome could not renew starts the cooldown here (6 h unless the site says otherwise)."""
+    reply = stop.reply
+    if isinstance(stop, Blocked):
+        return Failure(5, f"{stop.verdict}. Site cooldown until " + stamp(site.pacer.state()["until"]))
+    if reply is not None and (is_challenge(reply.headers, reply.body) or reply.status == 403):
+        reason = "challenge" if is_challenge(reply.headers, reply.body) else "HTTP 403"
+        site.pacer.halt(reason, reply.headers.get("retry-after") or 21600)
+        return Failure(5, f"{reason}. Site cooldown until " + stamp(site.pacer.state()["until"]))
+    if site.refused:
+        return login_failure("The owner Chrome is signed in to another Publi24 account than the saved session.",
+                             "Log the saved account in again in that Chrome, or run publi24 auth-import to switch accounts.")
+    return login_failure("Publi24 ended the session.", RELOGIN)
 
 
 def call(client, method, url, data=None, headers=None):
-    """One own-account request. Returns (status, headers, text). A redirect to the login page ends in exit 3."""
+    """One own-account request. Returns (status, lower-cased headers, text). A login redirect that Chrome's cookies do not fix ends in exit 3."""
     route(method, url)
-    jar, agent, path = session()
-    status_code, reply, raw = client.account(method, url, data, {"User-Agent": agent, "Accept-Language": "ro-RO,ro;q=0.9",
-                                                               **(headers or {})}, jar)
-    save(jar, path)  # keeps a renewed login cookie
-    if status_code in (301, 302, 303, 307) and re.search(r"login|/Account/", reply.get("Location", ""), re.I):
-        raise login_failure("Publi24 ended the session.", RELOGIN)
-    return status_code, reply, raw.decode("utf-8-sig", errors="replace")
+    if not read_jar(files()[0]):
+        raise login_failure("No saved Publi24 session.", "Run publi24 auth-import.")
+
+    def run():
+        site = session(client)
+        try:
+            reply = site.request(method, url, headers_for(headers), data)
+        except (Blocked, LoggedOut) as stop:
+            raise stopped(site, stop) from None
+        except OSError as exc:
+            raise Failure(4, "Publi24 connection failed", retryable=True) from exc
+        if reply.status >= 500:
+            site.pacer.halt(f"HTTP {reply.status}", reply.headers.get("retry-after") or 60)
+            raise Failure(4, f"HTTP {reply.status}. Site backoff until " + stamp(site.pacer.state()["until"]), retryable=True)
+        return reply
+
+    reply = client.account(url, run)
+    return reply.status, reply.headers, reply.body.decode("utf-8-sig", errors="replace")
 
 
 def page(client, path):
@@ -186,7 +236,9 @@ def my_ads(client, which, warnings):
     html = page(client, "/" + LISTS[which])
     if html is None:
         raise Failure(4, "Publi24 returned no ads page")
-    return {"list": which, "rows": ads_page(html, warnings)}
+    rows = ads_page(html, warnings)
+    save_jar(files()[1], sorted(known_ads() | {row["id"] for row in rows}))  # the ad ids are what tells this account from another
+    return {"list": which, "rows": rows}
 
 
 def stats(client, ad, days):
@@ -380,7 +432,7 @@ def send(client, plan):
             raise rejected(what, code, "; ".join(problems)[:300])
         after = {k: v.replace("\r\n", "\n") for k, v in dict(ad_form(client, plan["_ad"]) or []).items()}
         want = {k: v["to"] for k, v in plan["changes"].items()}
-        return {"mode": "sent", "sent": [{"step": what, "status": code, "location": reply.get("Location")}],
+        return {"mode": "sent", "sent": [{"step": what, "status": code, "location": reply.get("location")}],
                 "verified": all(after.get(k) == v for k, v in want.items())}
     if what == "message" and text.strip().strip('"') != "sent":
         raise rejected(what, code, f"answer {text.strip()[:40]!r}")
