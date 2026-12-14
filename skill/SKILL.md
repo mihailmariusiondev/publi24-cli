@@ -1,13 +1,13 @@
 ---
 name: publi24-cli
-description: Search public Romanian real-estate listings on Publi24, read listing details, export datasets and compare local price snapshots.
+description: Search public Romanian real-estate listings on Publi24, read listing details, export datasets, compare local price snapshots, and manage your own Publi24 ads (list, stats, inbox, edit price/description, photos).
 ---
 
 # Publi24 CLI
 
 Check `command -v publi24`. If missing, install the CLI from its checkout
 with `python3 -m pip install .` or `uv tool install .`. Start with `publi24 doctor --json` to see paths,
-configuration names, cached robots policy and cooldown. The tool needs no
+configuration names, cached robots policy and cooldown. The public commands need no
 account or credentials. Run `publi24 --help` for the command list and each
 command's `--help` for flags.
 
@@ -36,3 +36,16 @@ and field. `--strict-drift` also fails on optional warnings.
 `valid_from_local` is Publi24's **Valabil din** display.
 `created_at_estimate` is an inference from the ad number. Local snapshots
 record observed prices from the time the snapshots are taken.
+
+## Your own account
+
+`publi24 auth-import` once (a logged-in Chrome profile's cookie file is read, no
+browser is started), then `auth-status` offline. `my-ads` lists ads (`--list
+inactive|waiting|rejected`); its `id` goes to `ad`, `stats --days N`, `edit-ad`
+and the `photo-*` commands, its `public_id` to `inbox --ad` and `reply --ad`.
+Every write prints the exact request and sends only with `--confirm`: show the
+preview to the owner first. `edit-ad` takes `--price` and `--description` or
+`--description-file`; with `--confirm` it reads the form back (`verified`).
+Exit 5 on an account command is Cloudflare: stop, open publi24.ro once in that
+Chrome so its cookies refresh, `auth-import` again after the cooldown. Exit 3
+means the login ended: same fix. Not implemented: reading one conversation.

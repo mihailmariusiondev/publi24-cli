@@ -1,7 +1,9 @@
 # Publi24 CLI
 
 Search public Romanian real-estate listings, read details and compare locally
-observed asking prices. This unofficial client uses anonymous HTTPS GETs.
+observed asking prices. This unofficial client uses anonymous HTTPS GETs. It also
+manages your own ads, statistics, photos and messages with the login cookies of
+your own Chrome, over plain HTTP; it never starts or drives a browser.
 
 ## Install
 
@@ -44,6 +46,35 @@ numeric prices and currencies. Snapshots from older versions may contain
 different prices because earlier parsers read structured data or misread
 comma-grouped prices.
 
+## Your own account
+
+```sh
+publi24 auth-import            # once: copies the publi24.ro cookies from a logged-in Chrome profile's files
+publi24 my-ads --json          # status, days left, views, phone reveals, messages
+publi24 stats "$AD_ID" --days 30 --json
+publi24 inbox --json           # --sent, --unread, --ad PUBLIC_ID
+publi24 edit-ad "$AD_ID" --price 47999 --description-file text.txt    # preview only
+publi24 edit-ad "$AD_ID" --price 47999 --confirm                      # sends
+publi24 photo-add "$AD_ID" photo.jpg | photo-remove "$AD_ID" PICTURE_ID | photo-order "$AD_ID" --order ID,ID
+publi24 reply CONVERSATION_ID --ad PUBLIC_ID --title "Ad title" --text "Hello"
+```
+
+`auth-import` needs `yt-dlp` (a dependency) to read Chrome's cookie file, the Chrome
+profile in `PUBLI24_CHROME_PROFILE` and a login there. The session then renews
+from the site's own answers. Cloudflare protects the account pages: its clearance
+cookie is copied together with Chrome's user agent (built from the profile's
+version file, or `PUBLI24_USER_AGENT`). The client does not solve or forge
+challenges. On a challenge (exit 5) it starts the cooldown; open publi24.ro once in
+that Chrome so its cookies refresh, then run `auth-import` again. Redirects to the
+login page end in exit 3. Every write (`edit-ad`, `reply`, `photo-add`,
+`photo-remove`, `photo-order`) prints the exact request and sends nothing unless
+`--confirm` is given. `edit-ad` rebuilds the site's own form submission (price and
+description changed, everything else as the page holds it) and reads the form back
+afterwards (`verified`). Known limits: `inbox` lists rows but conversation pages
+(read one thread) are not implemented, because no conversation was ever available
+to observe; `reply` follows the site's own script and was never observed on a
+live thread; `ad` pages beyond the first of a long list are not followed.
+
 ## Configuration
 
 Environment variables override `config` at
@@ -85,7 +116,8 @@ Run `publi24 COMMAND --help` for flag descriptions.
 
 ```text
 usage: publi24 [-h] [--version] [--json]
-       {search,detail,snapshot,diff,history,doctor,drift,raw,selftest} ...
+       {search,detail,snapshot,diff,history,doctor,drift,raw,selftest,auth-import,auth-status,my-ads,ad,stats,inbox,reply,edit-ad,photo-add,photo-remove,photo-order}
+       ...
 ```
 
 **`search`** — Find public listings with a bounded result by default.
@@ -153,6 +185,74 @@ usage: publi24 raw [-h] [--json] [--fresh] url
 
 ```text
 usage: publi24 selftest [-h] [--json] [--live]
+```
+
+**`auth-import`** — Copy the Publi24 login cookies from a logged-in Chrome profile's files (one-time; no browser is started).
+
+```text
+usage: publi24 auth-import [-h] [--json]
+```
+
+**`auth-status`** — Show the saved session offline: login and clearance expiry, cookie names, user agent.
+
+```text
+usage: publi24 auth-status [-h] [--json]
+```
+
+**`my-ads`** — List your own ads with status, days left, views, phone reveals and message counts.
+
+```text
+usage: publi24 my-ads [-h] [--json] [--format {jsonl,csv}] [--list
+       {active,inactive,waiting,rejected}]
+```
+
+**`ad`** — Read one own ad's edit form values and photo list.
+
+```text
+usage: publi24 ad [-h] [--json] ad_id
+```
+
+**`stats`** — Per-day statistics of one own ad: views, search appearances, favorites, phone reveals.
+
+```text
+usage: publi24 stats [-h] [--json] [--days DAYS] ad_id
+```
+
+**`inbox`** — List your message conversations (inbox, sent, or one ad's).
+
+```text
+usage: publi24 inbox [-h] [--json] [--format {jsonl,csv}] [--sent] [--unread] [--ad AD]
+```
+
+**`reply`** — Preview or send a message in an existing conversation (needs --confirm to send).
+
+```text
+usage: publi24 reply [-h] [--json] [--confirm] --ad AD --title TITLE --text TEXT inbox_id
+```
+
+**`edit-ad`** — Preview or apply a new price and/or description on an own ad (needs --confirm to send).
+
+```text
+usage: publi24 edit-ad [-h] [--json] [--confirm] [--price PRICE] [--description DESCRIPTION |
+       --description-file DESCRIPTION_FILE] ad_id
+```
+
+**`photo-add`** — Preview or upload one photo to an own ad (needs --confirm to send).
+
+```text
+usage: publi24 photo-add [-h] [--json] [--confirm] ad_id file
+```
+
+**`photo-remove`** — Preview or delete one photo of an own ad (needs --confirm to send).
+
+```text
+usage: publi24 photo-remove [-h] [--json] [--confirm] ad_id picture_id
+```
+
+**`photo-order`** — Preview or set the photo order of an own ad (needs --confirm to send).
+
+```text
+usage: publi24 photo-order [-h] [--json] [--confirm] --order ORDER ad_id
 ```
 
 <!-- cli-help:end -->

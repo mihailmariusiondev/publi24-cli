@@ -1,0 +1,375 @@
+"""Own-account commands on synthetic pages and a fake transport; sockets stay disabled."""
+from http.cookiejar import Cookie, CookieJar
+import json
+import os
+import sys
+import time
+import types
+from urllib.error import URLError
+from urllib.parse import parse_qsl
+
+import pytest
+
+from publi24 import account, cli, editform, http
+
+GUID = "11111111-2222-4333-8444-555555555555"
+PUBLIC = "a" * 32
+AD_URL = f"https://www.publi24.ro/anunturi/imobiliare/de-vanzare/apartamente/anunt/flat/{PUBLIC}.html"
+ORIGIN = "https://www.publi24.ro"
+AGENT = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.0.0 Safari/537.36"
+TOKEN = "tok-123_abc"
+
+ADS = f"""<div class="article-list"><div class="article-item article-item-myads"><div class="article-txt-wrap">
+<div class="article-checkbox-container"><input type="checkbox" data-desktop-id="{GUID}"></div>
+<h3 class="article-title"><a href="{AD_URL}?myarticle=true"> Flat, 2 rooms </a></h3>
+<p class="article-price">48 000 EUR</p><p class="article-id">ID: <span>1700000000</span></p>
+<div class="article-status"><span class="article-lbl">Activ: 21 zile</span><span class="article-lbl">Postat: 1 ianuarie</span></div></div>
+<div class="article-footer"><div class="article-meta">
+<p><span class="article-meta-label">Afișări nr. tel:</span> <span>1</span></p>
+<p class="viewcount"><a href="/statistica-anunt-{PUBLIC}.html">Vizualizări</a>: <span class="viewcount-{GUID}">12</span></p>
+<p><a href="/mesaje?articleId={PUBLIC}">Mesaje</a>: <span>2</span></p>
+<p><span class="autorenew-state-{GUID}">Autoprelungire inactivă</span></p></div>
+<a href="/editeaza-anuntul-{GUID}.html" class="btn-article btn-article-edit">Editează</a></div></div></div>"""
+EMPTY_ADS = '<div class="empty"><p class="empty-ads-list-text">Momentan nu ai niciun anunț inactiv.</p></div>'
+INBOX_EMPTY = '<div class="messages radius"><div class="empty"><p>Momentan nu aveti nici un mesaj!</p></div></div>'
+INBOX_ROW = ('<div class="messages"><table class="msglist"><tbody><tr class="unread"><td><input type="checkbox" data-id="c9"></td>'
+             '<td><a href="/mesaje/c9"> Buyer </a></td><td>Is it free?</td></tr></tbody></table></div>')
+STATS = {"articleTitle": "Flat", "articleUrl": AD_URL, "searchHitCount": 120, "viewHitCount": 7, "favoriteHitCount": 1,
+         "phoneHitCount": 2, "messageHitCount": 0, "whatsAppHitCount": 0, "phoneSearchHitCount": 0, "whatsAppSearchHitCount": 0,
+         **{k + "Hits": [{"date": "2026-12-01", "count": 3}, {"date": "2026-12-02", "count": 4}]
+            for k in ("view", "search", "favorites", "phone", "email", "phoneSearch", "whatsApp", "whatsAppSearch")}}
+PHOTOS = [{"Id": 11, "Url": "https://s3.example/a.webp", "Rank": 1}, {"Id": 12, "Url": "https://s3.example/b.webp", "Rank": 2}]
+
+EDIT = f"""<html><script>
+$(document).ready(function () {{ SetCategory(339, '', '', '', function () {{
+$('#Price').val(48000.00); $('#Currency').val('EUR'); $('#PriceType').val('negociabil');
+$('#Area').val('Central'); $('#Latitude').val('45.9'); $('#LocationRadiusInMeters').val('1000');
+$('#Prop_roomno').val('2 camere'); $('#Prop_uses').val('A,B'); }}); }});
+</script><form id="save-article-form" method="post">
+<input name="__RequestVerificationToken" type="hidden" value="{TOKEN}" />
+<input id="Id" name="Id" type="hidden" value="{GUID}" /><input id="EditMode" name="EditMode" type="hidden" value="True" />
+<input type="text" id="Title" name="Title" value="Flat, 2 rooms" /><input id="CategoryId" name="CategoryId" type="hidden" value="339" />
+<textarea id="Description" name="Description">
+Line one
+Line two &amp; more</textarea>
+<input id="Latitude" name="Latitude" type="hidden" value="" /><input id="LocationRadiusInMeters" name="LocationRadiusInMeters" type="hidden" />
+<input id="Area" name="Area" type="text" value="" />
+<input type="radio" class="locationMode" name="locationMode" value="exact" checked /><input type="radio" name="locationMode" value="approximate" />
+<input id="ContactName" name="ContactName" type="text" value="Seller" />
+<div id="ProductsDetails"></div>
+<input id="Price" name="PriceVar" type="number" /><input id="PriceSubmit" name="Price" type="hidden" />
+<select id="Currency" name="Currency"><option value="RON">RON</option><option value="EUR">EUR</option></select>
+<select id="PriceType" name="PriceType"><option value="">-</option><option value="negociabil">neg</option></select>
+<select id="PriceType" name="PriceType"><option value="">-</option><option value="fix">fix</option></select>
+<input type="checkbox" name="AutoRenew" value="true" /><input type="hidden" name="AutoRenew" value="false" />
+<button type="submit" id="save-article-btn"></button></form></html>"""
+PARTIAL = ('<select id="Prop_roomno" name="Properties[roomno]"><option value="">-</option><option value="2 camere">2</option></select>'
+           '<input id="Prop_uses" name="Properties[uses]" type="hidden" value="" /><input type="checkbox" value="A" />')
+BASE_PAIRS = [("__RequestVerificationToken", TOKEN), ("Id", GUID), ("EditMode", "True"), ("Title", "Flat, 2 rooms"),
+              ("CategoryId", "339"), ("Description", "Line one\nLine two & more"), ("Latitude", "45.9"),
+              ("LocationRadiusInMeters", "1000"), ("Area", "Central"), ("locationMode", "approximate"),
+              ("Properties[roomno]", "2 camere"), ("Properties[uses]", "A,B"), ("PriceVar", "48000"), ("Price", "48000"),
+              ("Currency", "EUR"), ("PriceType", "negociabil"), ("PriceType", ""), ("ContactName", "Seller"),
+              ("AutoRenew", "false")]
+
+
+class Reply:
+    def __init__(self, code, headers, body):
+        self.code, self.headers = code, headers
+        self.body = body if isinstance(body, bytes) else str(body).encode()
+
+    def read(self, limit):
+        return self.body[:limit]
+
+    def close(self):
+        pass
+
+
+@pytest.fixture
+def acct(tmp_path, monkeypatch, capsys):
+    for name in ("CONFIG", "CACHE", "STATE", "DATA"):
+        monkeypatch.setenv(f"XDG_{name}_HOME", str(tmp_path / name.lower()))
+    monkeypatch.setattr(http.time, "sleep", lambda seconds: None)
+    cookies, agent = account.files()
+    jar = CookieJar()
+    jar.set_cookie(Cookie(0, ".ASPXAUTH", "secret-login", None, False, "www.publi24.ro", True, False, "/", True, True,
+                          int(time.time()) + 86400, False, None, None, {}))
+    from http.cookiejar import MozillaCookieJar
+    saved = MozillaCookieJar()
+    for c in jar:
+        saved.set_cookie(c)
+    account.save(saved, cookies)
+    agent.write_text(AGENT)
+    seen, routes = [], {("GET", "/robots.txt"): (200, {}, "User-agent: *\nDisallow: /Account/\n")}
+
+    class Opener:
+        def open(self, request, timeout):
+            parts = request.full_url.split("publi24.ro", 1)[1]
+            seen.append({"method": request.get_method(), "url": request.full_url, "data": request.data,
+                         "headers": {k.lower(): v for k, v in request.header_items()}})
+            reply = routes[(request.get_method(), parts.split("?")[0])]
+            reply = reply(seen[-1]) if callable(reply) else reply
+            if isinstance(reply, Exception):
+                raise reply
+            return Reply(*reply)
+
+    monkeypatch.setattr(http, "build_opener", lambda *handlers: Opener())
+
+    def call(*args):
+        code = cli.main([*args, "--json"])
+        return code, json.loads(capsys.readouterr().out)
+
+    call.seen, call.routes = seen, routes
+    return call
+
+
+def sent(acct, method=None):
+    return [r for r in acct.seen if r["method"] != "GET"] if method is None else [r for r in acct.seen if r["method"] == method]
+
+
+def edit_routes(acct, post=(302, {"Location": "/promo"}, "")):
+    acct.routes[("GET", f"/editeaza-anuntul-{GUID}.html")] = (200, {}, EDIT)
+    acct.routes[("GET", "/PlaceAd/PlaceAdFormDetails/339")] = (200, {}, PARTIAL)
+    acct.routes[("GET", f"/PlaceAd/LoadPictures/{GUID}")] = (200, {}, json.dumps(PHOTOS))
+    acct.routes[("POST", f"/editeaza-anuntul-{GUID}.html")] = post
+
+
+def test_import_copies_only_publi24_cookies_and_the_chrome_version(tmp_path, monkeypatch, acct):
+    profile = tmp_path / "chrome"
+    profile.mkdir()
+    (profile / "Last Version").write_text("152.0.1234.5\n")
+    mine = lambda name, domain: Cookie(0, name, "v-" + name, None, False, domain, True, False, "/", True, True, None, True, None, None, {})
+    jar = CookieJar()
+    for name, domain in ((".ASPXAUTH", "www.publi24.ro"), ("cf_clearance", ".publi24.ro"), ("other", ".example.com")):
+        jar.set_cookie(mine(name, domain))
+    module = types.ModuleType("yt_dlp.cookies")
+    module.extract_cookies_from_browser = lambda browser, path: jar if (browser, path) == ("chrome", str(profile / "Default")) else 1 / 0
+    monkeypatch.setitem(sys.modules, "yt_dlp.cookies", module)
+    monkeypatch.setenv("PUBLI24_CHROME_PROFILE", str(profile))
+    code, out = acct("auth-import")
+    assert code == 0 and out["data"]["logged_in"] is True
+    assert out["data"]["cookie_names"] == [".ASPXAUTH", "cf_clearance"]
+    assert out["data"]["user_agent"].endswith("Chrome/152.0.0.0 Safari/537.36")
+    assert oct(os.stat(account.files()[0]).st_mode & 0o777) == "0o600"
+    assert "v-.ASPXAUTH" not in json.dumps(out) and acct.seen == []
+
+
+def test_import_converts_chrome_expiry_so_status_works(tmp_path, monkeypatch, acct):
+    jar = CookieJar()
+    jar.set_cookie(Cookie(0, ".ASPXAUTH", "v", None, False, "www.publi24.ro", True, False, "/", True, True,
+                          13_450_000_000_000_000, False, None, None, {}))  # Chrome microseconds since 1601 (March 2027)
+    module = types.ModuleType("yt_dlp.cookies")
+    module.extract_cookies_from_browser = lambda browser, path: jar
+    monkeypatch.setitem(sys.modules, "yt_dlp.cookies", module)
+    monkeypatch.setenv("PUBLI24_USER_AGENT", AGENT)
+    code, out = acct("auth-import")
+    assert code == 0 and out["data"]["logged_in"] is True and out["data"]["login_expires_utc"].startswith("2027-03")
+    code, out = acct("auth-status")
+    assert code == 0 and out["data"]["login_expires_utc"].startswith("2027-03")
+
+
+def test_import_without_a_login_fails_with_exit_3(tmp_path, monkeypatch, acct):
+    module = types.ModuleType("yt_dlp.cookies")
+    module.extract_cookies_from_browser = lambda browser, path: CookieJar()
+    monkeypatch.setitem(sys.modules, "yt_dlp.cookies", module)
+    code, out = acct("auth-import")
+    assert (code, out["error"]["code"]) == (3, "auth_required")
+
+
+def test_status_is_offline_and_hides_values(acct):
+    code, out = acct("auth-status")
+    assert code == 0 and out["data"]["cookie_names"] == [".ASPXAUTH"] and out["data"]["user_agent"] == AGENT
+    assert "secret-login" not in json.dumps(out) and acct.seen == []
+    code, out = acct("doctor")
+    assert out["data"]["auth_source"] == "chrome-cookies"
+
+
+def test_my_ads_parses_a_card_and_sends_the_saved_user_agent(acct):
+    acct.routes[("GET", "/pagini-personale")] = (200, {}, ADS)
+    code, out = acct("my-ads")
+    row = out["data"]["rows"][0]
+    assert code == 0 and row == {
+        "id": GUID, "public_id": PUBLIC, "url": AD_URL, "number": "1700000000", "title": "Flat, 2 rooms",
+        "price_text": "48 000 EUR", "price": 48000, "currency": "EUR", "labels": ["Activ: 21 zile", "Postat: 1 ianuarie"],
+        "days_left": 21, "views": 12, "phone_views": 1, "messages": 2, "autorenew": "Autoprelungire inactivă", "editable": True}
+    assert acct.seen[-1]["headers"]["user-agent"] == AGENT
+    assert "warnings" not in out["data"]
+
+
+def test_my_ads_empty_list_and_changed_card(acct):
+    acct.routes[("GET", "/anunturi-inactive")] = (200, {}, EMPTY_ADS)
+    code, out = acct("my-ads", "--list", "inactive")
+    assert (code, out["outcome"], out["data"]["rows"]) == (0, "empty", [])
+    acct.routes[("GET", "/pagini-personale")] = (200, {}, '<div class="article-item-myads"><p>x</p></div>')
+    code, out = acct("my-ads")
+    assert (code, out["error"]["code"]) == (4, "drift")
+
+
+def test_stats_totals_and_daily_series(acct):
+    acct.routes[("GET", "/mapi/Statistics/PrivateStatisticsForArticle")] = (200, {}, json.dumps(STATS))
+    code, out = acct("stats", GUID, "--days", "2")
+    row = out["data"]["rows"][0]
+    assert code == 0 and row["totals"]["views"] == 7 and row["totals"]["search_appearances"] == 120
+    assert row["daily"][1] == {"date": "2026-12-02", "view": 4, "search": 4, "favorites": 4, "phone": 4, "email": 4, "whatsApp": 4}
+    sent_request = acct.seen[-1]
+    assert sent_request["url"].endswith(f"adId={GUID}&intervalDays=2") and sent_request["headers"]["x-tenant-name"] == "publi24"
+    acct.routes[("GET", "/mapi/Statistics/PrivateStatisticsForArticle")] = (200, {}, '{"x": 1}')
+    assert acct("stats", GUID)[1]["error"]["code"] == "drift"
+
+
+def test_inbox_empty_rows_and_unknown_page(acct):
+    acct.routes[("GET", "/mesaje")] = (200, {}, INBOX_EMPTY)
+    assert acct("inbox")[1]["outcome"] == "empty"
+    acct.routes[("GET", "/mesaje")] = lambda request: (200, {}, INBOX_ROW)
+    code, out = acct("inbox", "--sent", "--unread", "--ad", PUBLIC)
+    assert out["data"]["rows"] == [{"id": "c9", "link": "/mesaje/c9", "classes": ["unread"], "cells": ["", "Buyer", "Is it free?"]}]
+    assert acct.seen[-1]["url"].endswith("/mesaje?sentonly=True&unreadonly=True&articleId=" + PUBLIC)
+    acct.routes[("GET", "/mesaje")] = (200, {}, "<html></html>")
+    assert acct("inbox")[1]["error"]["code"] == "drift"
+
+
+def test_ad_shows_form_values_and_photos(acct):
+    edit_routes(acct)
+    code, out = acct("ad", GUID)
+    row = out["data"]["rows"][0]
+    assert code == 0 and (row["title"], row["price"], row["currency"], row["price_type"]) == ("Flat, 2 rooms", "48000", "EUR", "negociabil")
+    assert row["description"] == "Line one\nLine two & more" and [p["id"] for p in row["photos"]] == [11, 12]
+
+
+def test_form_serialization_matches_the_browser_rules():
+    assert editform.controls(EDIT, PARTIAL) == BASE_PAIRS
+    assert editform.number("48000.00") == "48000" and editform.number("12.50") == "12.5"
+    changed = editform.change(BASE_PAIRS, price="90000", description="a\nb")
+    assert dict(changed)["PriceVar"] == dict(changed)["Price"] == "90000" and dict(changed)["Description"] == "a\r\nb"
+    assert editform.controls("<html></html>", "") is None
+
+
+def test_edit_preview_is_the_exact_post_and_sends_nothing(acct):
+    edit_routes(acct)
+    code, out = acct("edit-ad", GUID, "--price", "47999", "--description", "New\ntext")
+    request = out["data"]["request"]
+    expected = editform.encode(editform.change(BASE_PAIRS, "47999", "New\ntext"))
+    assert code == 0 and out["data"]["mode"] == "preview"
+    assert request["body"] == expected.replace(TOKEN, "<antiforgery token>")
+    assert dict(parse_qsl(request["body"]))["Description"] == "New\r\ntext"
+    assert out["data"]["changes"]["PriceVar"] == {"from": "48000", "to": "47999"}
+    assert sent(acct) == [] and TOKEN not in json.dumps(out)
+
+
+def test_edit_confirm_posts_the_preview_body_and_reads_back(acct):
+    edit_routes(acct)
+    code, out = acct("edit-ad", GUID, "--price", "47999", "--confirm")
+    post = sent(acct)[0]
+    assert code == 0 and post["method"] == "POST" and post["url"] == f"{ORIGIN}/editeaza-anuntul-{GUID}.html"
+    assert post["data"].decode() == editform.encode(editform.change(BASE_PAIRS, "47999"))
+    assert post["headers"]["content-type"] == "application/x-www-form-urlencoded"
+    assert out["data"]["verified"] is False  # the fake page still shows the old price
+
+
+def test_edit_refused_or_lost_answer(acct):
+    edit_routes(acct, post=(200, {}, '<span class="field-validation-error">Titlul este obligatoriu</span>'))
+    code, out = acct("edit-ad", GUID, "--price", "1", "--confirm")
+    assert (code, out["error"]["code"], out["error"]["write_happened"]) == (4, "rejected", False)
+    assert "Titlul este obligatoriu" in out["error"]["message"]
+    edit_routes(acct, post=URLError("reset"))
+    code, out = acct("edit-ad", GUID, "--price", "1", "--confirm")
+    assert (code, out["error"]["write_happened"], out["error"]["retryable"]) == (4, True, False)
+    assert "read it back" in out["error"]["next_step"]
+
+
+def test_edit_needs_a_change_and_an_ad(acct):
+    assert acct("edit-ad", GUID)[1]["error"]["code"] == "usage"
+    acct.routes[("GET", f"/editeaza-anuntul-{GUID}.html")] = (404, {}, "")
+    assert acct("edit-ad", GUID, "--price", "1")[1]["outcome"] == "not_found"
+
+
+def test_edit_refuses_a_changed_page(acct):
+    edit_routes(acct)
+    acct.routes[("GET", f"/editeaza-anuntul-{GUID}.html")] = (200, {}, EDIT.replace('name="Description"', 'name="Text"'))
+    code, out = acct("edit-ad", GUID, "--price", "1", "--confirm")
+    assert (code, out["error"]["code"]) == (4, "drift") and sent(acct) == []
+
+
+def test_reply_preview_and_confirm(acct):
+    acct.routes[("GET", "/pagini-personale")] = (200, {}, f'<input name="__RequestVerificationToken" value="{TOKEN}">')
+    acct.routes[("POST", "/Inbox/SendInbox")] = (200, {}, "sent")
+    args = ("reply", "c9", "--ad", PUBLIC, "--title", "Flat & co", "--text", "Hello, ok?")
+    code, out = acct(*args)
+    body = dict(parse_qsl(out["data"]["request"]["body"]))
+    assert code == 0 and sent(acct) == []
+    assert body == {"MessageText": '{"messageType":"text","messageContent":"Hello, ok?","attachments":[]}',
+                    "ObjectTitle": '"Flat & co"', "ObjectId": PUBLIC, "InboxId": "c9",
+                    "__RequestVerificationToken": "<antiforgery token>"}
+    code, out = acct(*args, "--confirm")
+    post = sent(acct)[0]
+    assert code == 0 and dict(parse_qsl(post["data"].decode()))["__RequestVerificationToken"] == TOKEN
+    assert post["headers"]["x-requested-with"] == "XMLHttpRequest"
+    acct.routes[("POST", "/Inbox/SendInbox")] = (200, {}, "vip")
+    code, out = acct(*args, "--confirm")
+    assert (code, out["error"]["code"], out["error"]["write_happened"]) == (4, "rejected", False)
+
+
+def test_photo_add_preview_confirm_and_bad_file(acct, tmp_path):
+    edit_routes(acct)
+    acct.routes[("POST", "/mapi/MyArticles/UploadPictureMultipart")] = (200, {}, "{}")
+    image = tmp_path / "pic.jpg"
+    image.write_bytes(b"\xff\xd8JPEGDATA")
+    code, out = acct("photo-add", GUID, str(image))
+    request = out["data"]["request"]
+    assert code == 0 and request["url"] == f"{ORIGIN}/mapi/MyArticles/UploadPictureMultipart?articleId={GUID}&rank=3"
+    assert 'name="picture"; filename="pic.jpg"' in request["body"] and "<10 bytes of pic.jpg>" in request["body"]
+    assert sent(acct) == []
+    code, out = acct("photo-add", GUID, str(image), "--confirm")
+    post = sent(acct)[0]
+    assert code == 0 and b"JPEGDATA" in post["data"] and post["headers"]["x-tenant-name"] == "publi24"
+    assert post["headers"]["content-type"].split("boundary=")[1] in post["data"].decode("latin-1")
+    code, out = acct("photo-add", GUID, str(tmp_path / "x.gif"))
+    assert (code, out["error"]["code"]) == (2, "usage")
+
+
+def test_photo_remove_and_order(acct):
+    edit_routes(acct)
+    acct.routes[("DELETE", "/mapi/MyArticles/DeletePicture/11")] = (200, {}, "true")
+    acct.routes[("GET", "/pagini-personale")] = (200, {}, f'<input name="__RequestVerificationToken" value="{TOKEN}">')
+    acct.routes[("POST", "/PlaceAd/ReorderPictures")] = (200, {}, "True")
+    code, out = acct("photo-remove", GUID, "11")
+    assert code == 0 and out["data"]["request"]["method"] == "DELETE" and sent(acct) == []
+    assert acct("photo-remove", GUID, "99")[1]["outcome"] == "not_found"
+    assert acct("photo-remove", GUID, "11", "--confirm")[0] == 0 and sent(acct)[0]["url"].endswith("/DeletePicture/11")
+    code, out = acct("photo-order", GUID, "--order", "12,11")
+    assert out["data"]["request"]["body"] == '{"pictureIds":[12,11]}'
+    assert out["data"]["request"]["headers"]["__RequestVerificationToken"] == "<antiforgery token>"
+    assert acct("photo-order", GUID, "--order", "12")[1]["error"]["code"] == "usage"
+    code, out = acct("photo-order", GUID, "--order", "12,11", "--confirm")
+    assert code == 0 and sent(acct)[-1]["headers"]["__requestverificationtoken"] == TOKEN
+
+
+def test_login_redirect_means_exit_3_with_the_chrome_refresh_step(acct):
+    acct.routes[("GET", "/pagini-personale")] = (302, {"Location": "/Account/LogOn?ReturnUrl=%2Fpagini-personale"}, "")
+    code, out = acct("my-ads")
+    assert (code, out["error"]["code"], out["error"]["next_step"]) == (3, "auth_required", account.RELOGIN)
+
+
+def test_challenge_starts_the_cooldown_and_names_the_chrome_step(acct):
+    acct.routes[("GET", "/pagini-personale")] = (403, {"cf-mitigated": "challenge"}, "<title>Just a moment...</title>")
+    code, out = acct("my-ads")
+    assert (code, out["error"]["next_step"]) == (5, account.RELOGIN)
+    n = len(acct.seen)
+    code, out = acct("my-ads")
+    assert code == 5 and len(acct.seen) == n  # refused locally during the cooldown
+
+
+def test_no_session_and_route_allowlist(acct):
+    os.unlink(account.files()[0])
+    assert acct("my-ads")[1]["error"]["code"] == "auth_required"
+    for method, url in (("GET", ORIGIN + "/Account/LogOff"), ("POST", ORIGIN + "/pagini-personale"),
+                        ("DELETE", ORIGIN + "/mesaje"), ("GET", "https://example.com/mesaje")):
+        with pytest.raises(http.Failure):
+            account.route(method, url)
+    account.route("GET", ORIGIN + f"/editeaza-anuntul-{GUID}.html")
+
+
+def test_robots_deny_stops_an_account_route(acct):
+    acct.routes[("GET", "/robots.txt")] = (200, {}, "User-agent: *\nDisallow: /pagini-personale\n")
+    code, out = acct("my-ads")
+    assert (code, out["error"]["code"]) == (5, "robots_denied") and len(acct.seen) == 1

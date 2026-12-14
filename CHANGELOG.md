@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Own-account commands: `auth-import`, `auth-status`, `my-ads`, `ad`, `stats`, `inbox`, `reply`, `edit-ad`, `photo-add`, `photo-remove`, `photo-order`. The session is the owner's Chrome cookies copied once from the profile files (new dependency `yt-dlp`); no browser is started. Writes preview unless `--confirm`.
+
 - A state file with an unexpected JSON shape ends in an error envelope instead of a traceback.
 
 - Parse comma-grouped amounts from public prices.

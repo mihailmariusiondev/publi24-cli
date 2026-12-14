@@ -1,5 +1,5 @@
 """Paced, anonymous GETs to the public site."""
-from contextlib import closing
+from contextlib import closing, contextmanager
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 import fcntl
@@ -13,7 +13,7 @@ import tempfile
 import time
 from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qsl, urlsplit
-from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
+from urllib.request import HTTPCookieProcessor, HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
 from importlib.metadata import version
 
@@ -21,7 +21,7 @@ ORIGIN = "https://www.publi24.ro"
 ROBOTS = ORIGIN + "/robots.txt"
 VERSION = version("publi24-cli")
 AGENT = "publi24-cli"
-SETTINGS = ("PUBLI24_MAX_AGE", "PUBLI24_MIN_INTERVAL")
+SETTINGS = ("PUBLI24_MAX_AGE", "PUBLI24_MIN_INTERVAL", "PUBLI24_CHROME_PROFILE", "PUBLI24_USER_AGENT")
 SEARCH_PATH = r"/anunturi/imobiliare/(?:de-vanzare|de-inchiriat)/(?:apartamente|case|terenuri)/"
 DETAIL_PATH = SEARCH_PATH + r"(?:[a-z0-9-]+/)*anunt/[a-z0-9-]+/[a-z0-9]{32}\.html"
 SEARCH_QUERY = {"orderby", "ordered", "pag", "minprice", "maxprice", "storey", "commercial", "currency"}
@@ -34,6 +34,8 @@ class Failure(Exception):
         self.exit_code = exit_code
         self.kind = kind or {1: "local_error", 2: "usage", 3: "auth", 4: "upstream", 5: "blocked"}[exit_code]
         self.retryable = retryable
+        self.write_happened = False
+        self.next_step = None
 
 
 def xdg(name, fallback):
@@ -155,15 +157,20 @@ def retry_until(headers, default):
     return time.time() + default
 
 
-def get(url):
-    opener = build_opener(ProxyHandler({}), NoRedirect())
-    request = Request(url, method="GET", headers={"User-Agent": f"{AGENT}/{VERSION}"})
+def send(method, url, data=None, headers=None, jar=None):
+    """One request, no redirects. A cookie jar (own-account calls) is sent and updated from Set-Cookie."""
+    opener = build_opener(ProxyHandler({}), NoRedirect(), *([HTTPCookieProcessor(jar)] if jar is not None else []))
+    request = Request(url, data=data, method=method, headers={"User-Agent": f"{AGENT}/{VERSION}", **(headers or {})})
     try:
         response = opener.open(request, timeout=30)
     except HTTPError as exc:
         response = exc
     with closing(response):
         return response.code, response.headers, response.read(10_000_001)
+
+
+def get(url):
+    return send("GET", url)
 
 
 class Client:
@@ -187,13 +194,9 @@ class Client:
         return {**Robots(cached["body"]).summary(), "retrieved_utc": cached["retrieved_utc"],
                 "stale": time.time() - cached["time"] > self.max_age}
 
-    def fetch(self, url, *, force=False):
-        checked(url)
-        if url != ROBOTS:
-            if self.policy is None:
-                self.policy = Robots(self.fetch(ROBOTS)["body"])
-            if not self.policy.allows(url):
-                raise Failure(5, "robots.txt disallows this route", "robots_denied")
+    @contextmanager
+    def gate(self):
+        """One request at a time across processes; refuses while a cooldown or backoff is running."""
         self.cache.mkdir(mode=0o700, parents=True, exist_ok=True)
         self.state.mkdir(mode=0o700, parents=True, exist_ok=True)
         with (self.state / "http.lock").open("a") as lock:
@@ -203,43 +206,58 @@ class Client:
                 if clock.get("reason", "").startswith("HTTP 5"):
                     raise Failure(4, "Site backoff until " + stamp(clock["until"]), retryable=True)
                 raise Failure(5, "Site cooldown until " + stamp(clock["until"]))
+            yield clock
+
+    def exchange(self, clock, method, url, data=None, headers=None, jar=None):
+        """Pace, send and classify one request (inside gate()). Challenges and 403/429 start the cooldown."""
+        delay = max(self.min_interval, random.uniform(1, 2), self.policy.delay if self.policy else 0)
+        elapsed = time.monotonic() - clock.get("last", 0)
+        if 0 <= elapsed < delay:
+            time.sleep(delay - elapsed)
+        atomic_json(self.clock, {"last": time.monotonic()})
+        try:
+            self.requests += 1
+            status, headers, raw = get(url) if jar is None and method == "GET" else send(method, url, data, headers, jar)
+        except (URLError, OSError) as exc:
+            raise Failure(4, "Publi24 connection failed", retryable=True) from exc
+        finally:
+            clock = {"last": time.monotonic()}
+            atomic_json(self.clock, clock)
+        sample = raw[:24000].lower()
+        challenge = (headers.get("cf-mitigated", "").lower() == "challenge" or
+                     any(marker in sample for marker in (b"<title>just a moment",
+                         b"<title>attention required", b"window._cf_chl_opt",
+                         b"captcha-delivery.com/captcha", b"<title>access denied",
+                         b"<title>captcha")))
+        if status in (403, 429) or challenge:
+            clock["until"] = retry_until(headers, 3600 if status == 429 else 21600)
+            clock["reason"] = "challenge" if challenge else f"HTTP {status}"
+            atomic_json(self.clock, clock)
+            raise Failure(5, f"{clock['reason']}. Site cooldown until {stamp(clock['until'])}")
+        if status == 401:
+            raise Failure(3, "Publi24 requires authentication for this resource")
+        if 500 <= status < 600:
+            clock["until"] = retry_until(headers, 60)
+            clock["reason"] = f"HTTP {status}"
+            atomic_json(self.clock, clock)
+            raise Failure(4, f"HTTP {status}. Site backoff until " + stamp(clock["until"]), retryable=True)
+        return status, headers, raw, sample
+
+    def fetch(self, url, *, force=False):
+        checked(url)
+        if url != ROBOTS:
+            if self.policy is None:
+                self.policy = Robots(self.fetch(ROBOTS)["body"])
+            if not self.policy.allows(url):
+                raise Failure(5, "robots.txt disallows this route", "robots_denied")
+        with self.gate() as clock:
             entry = self.cached(url)
             if not (force or self.fresh) and self.max_age > 0:
                 cached = read_json(entry)
                 if cached and time.time() - cached["time"] <= self.max_age:
                     self.cache_hits += 1
                     return cached
-            delay = max(self.min_interval, random.uniform(1, 2), self.policy.delay if self.policy else 0)
-            elapsed = time.monotonic() - clock.get("last", 0)
-            if 0 <= elapsed < delay:
-                time.sleep(delay - elapsed)
-            atomic_json(self.clock, {"last": time.monotonic()})
-            try:
-                self.requests += 1
-                status, headers, raw = get(url)
-            except (URLError, OSError) as exc:
-                raise Failure(4, "Publi24 connection failed", retryable=True) from exc
-            finally:
-                clock = {"last": time.monotonic()}
-                atomic_json(self.clock, clock)
-            sample = raw[:24000].lower()
-            challenge = (headers.get("cf-mitigated", "").lower() == "challenge" or
-                         any(marker in sample for marker in (b"<title>just a moment",
-                             b"<title>attention required", b"window._cf_chl_opt",
-                             b"captcha-delivery.com/captcha", b"<title>access denied",
-                             b"<title>captcha")))
-            if status in (403, 429) or challenge:
-                clock["until"] = retry_until(headers, 3600 if status == 429 else 21600)
-                clock["reason"] = "challenge" if challenge else f"HTTP {status}"
-                atomic_json(self.clock, clock)
-                raise Failure(5, f"{clock['reason']}. Site cooldown until {stamp(clock['until'])}")
-            if status == 401:
-                raise Failure(3, "Publi24 requires authentication for this resource")
-            if 500 <= status < 600:
-                clock["until"] = retry_until(headers, 60)
-                clock["reason"] = f"HTTP {status}"
-                atomic_json(self.clock, clock)
-                raise Failure(4, f"HTTP {status}. Site backoff until " + stamp(clock["until"]), retryable=True)
+            status, headers, raw, sample = self.exchange(clock, "GET", url)
             if status not in (200, 404, 410) or len(raw) > 10_000_000:
                 raise Failure(4, f"Unexpected Publi24 response (HTTP {status})",
                               retryable=status >= 500)
@@ -250,3 +268,13 @@ class Client:
                       "status": status, "body": raw.decode("utf-8-sig", errors="replace") if status == 200 else ""}
             atomic_json(entry, result)
             return result
+
+    def account(self, method, url, data=None, headers=None, jar=None):
+        """Own-account request: robots-checked like every route, same clock and cooldown. Returns (status, headers, body bytes)."""
+        if self.policy is None:
+            self.policy = Robots(self.fetch(ROBOTS)["body"])
+        if not self.policy.allows(url):
+            raise Failure(5, "robots.txt disallows this route", "robots_denied")
+        with self.gate() as clock:
+            status, headers, raw, _ = self.exchange(clock, method, url, data, headers, jar)
+            return status, headers, raw

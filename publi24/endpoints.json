@@ -6,7 +6,11 @@
     "path": "/robots.txt",
     "auth": "none",
     "query": [],
-    "response": ["user-agent groups", "allow/disallow rules", "optional crawl-delay"],
+    "response": [
+      "user-agent groups",
+      "allow/disallow rules",
+      "optional crawl-delay"
+    ],
     "evidence": "GET /robots.txt, 2026-11-28"
   },
   {
@@ -15,8 +19,20 @@
     "host": "www.publi24.ro",
     "path": "/anunturi/imobiliare/{de-vanzare|de-inchiriat}/{apartamente|case|terenuri}/[county/][city/]",
     "auth": "none",
-    "query": ["pag", "minprice", "maxprice", "currency", "storey", "commercial"],
-    "response": ["HTML listing cards", "JSON-LD ItemList", "result-count meta", "pagination"],
+    "query": [
+      "pag",
+      "minprice",
+      "maxprice",
+      "currency",
+      "storey",
+      "commercial"
+    ],
+    "response": [
+      "HTML listing cards",
+      "JSON-LD ItemList",
+      "result-count meta",
+      "pagination"
+    ],
     "evidence": "Public sale/rental results and searchfilters_js (av=494.3), 2026-11-28"
   },
   {
@@ -26,7 +42,14 @@
     "path": "/anunturi/imobiliare/{deal}/{category}/[subcategory/]anunt/{slug}/{id}.html",
     "auth": "none",
     "query": [],
-    "response": ["HTML specifications", "JSON-LD Product/Offer", "photos", "public map variables", "Valabil din", "numeric ad number"],
+    "response": [
+      "HTML specifications",
+      "JSON-LD Product/Offer",
+      "photos",
+      "public map variables",
+      "Valabil din",
+      "numeric ad number"
+    ],
     "evidence": "Public detail HTML and detailadjs (av=494.3), 2026-11-28"
   },
   {
@@ -35,8 +58,143 @@
     "host": "www.publi24.ro",
     "path": "/bundles/{searchfilters_js|searchjsnorefresh|detailadjs}",
     "auth": "none",
-    "query": ["v", "av"],
-    "response": ["shipped JavaScript"],
+    "query": [
+      "v",
+      "av"
+    ],
+    "response": [
+      "shipped JavaScript"
+    ],
     "evidence": "Script tags in the sampled public HTML, 2026-11-28"
+  },
+  {
+    "command": "my-ads",
+    "method": "GET",
+    "host": "www.publi24.ro",
+    "path": "/{pagini-personale|anunturi-inactive|anunturi-in-asteptare|anunturi-respinse}",
+    "auth": "session cookies",
+    "query": [],
+    "response": [
+      "HTML ad cards"
+    ],
+    "evidence": "Own pages, browser capture and same-origin read, 2026-12-14"
+  },
+  {
+    "command": "stats",
+    "method": "GET",
+    "host": "www.publi24.ro",
+    "path": "/mapi/Statistics/PrivateStatisticsForArticle",
+    "auth": "session cookies",
+    "query": [
+      "adId",
+      "intervalDays"
+    ],
+    "response": [
+      "JSON totals and per-day hits"
+    ],
+    "evidence": "Statistics page network capture, 2026-12-14"
+  },
+  {
+    "command": "inbox",
+    "method": "GET",
+    "host": "www.publi24.ro",
+    "path": "/mesaje",
+    "auth": "session cookies",
+    "query": [
+      "sentonly",
+      "unreadonly",
+      "articleId"
+    ],
+    "response": [
+      "HTML conversation table or empty notice"
+    ],
+    "evidence": "Empty inbox only, 2026-12-14"
+  },
+  {
+    "command": "ad, edit-ad",
+    "method": "GET",
+    "host": "www.publi24.ro",
+    "path": "/editeaza-anuntul-{id}.html and /PlaceAd/PlaceAdFormDetails/{category}",
+    "auth": "session cookies",
+    "query": [],
+    "response": [
+      "HTML edit form and category partial"
+    ],
+    "evidence": "Same-origin read, 2026-12-14"
+  },
+  {
+    "command": "edit-ad",
+    "method": "POST",
+    "host": "www.publi24.ro",
+    "path": "/editeaza-anuntul-{id}.html",
+    "auth": "session cookies",
+    "query": [],
+    "response": [
+      "form-urlencoded edit submission"
+    ],
+    "evidence": "Submission captured and aborted before sending, 2026-12-14"
+  },
+  {
+    "command": "ad, photo-*",
+    "method": "GET",
+    "host": "www.publi24.ro",
+    "path": "/PlaceAd/LoadPictures/{id}",
+    "auth": "session cookies",
+    "query": [],
+    "response": [
+      "JSON picture ids, ranks"
+    ],
+    "evidence": "Same-origin read, 2026-12-14"
+  },
+  {
+    "command": "photo-add",
+    "method": "POST",
+    "host": "www.publi24.ro",
+    "path": "/mapi/MyArticles/UploadPictureMultipart",
+    "auth": "session cookies",
+    "query": [
+      "articleId",
+      "rank"
+    ],
+    "response": [
+      "multipart picture"
+    ],
+    "evidence": "Upload captured and aborted, 2026-12-14"
+  },
+  {
+    "command": "photo-remove",
+    "method": "DELETE",
+    "host": "www.publi24.ro",
+    "path": "/mapi/MyArticles/DeletePicture/{pictureId}",
+    "auth": "session cookies",
+    "query": [],
+    "response": [
+      "delete"
+    ],
+    "evidence": "Request captured and aborted, 2026-12-14"
+  },
+  {
+    "command": "photo-order",
+    "method": "POST",
+    "host": "www.publi24.ro",
+    "path": "/PlaceAd/ReorderPictures",
+    "auth": "session cookies",
+    "query": [],
+    "response": [
+      "JSON pictureIds"
+    ],
+    "evidence": "From the site's own script only, never captured, 2026-12-14"
+  },
+  {
+    "command": "reply",
+    "method": "POST",
+    "host": "www.publi24.ro",
+    "path": "/Inbox/SendInbox",
+    "auth": "session cookies",
+    "query": [],
+    "response": [
+      "form-urlencoded message"
+    ],
+    "evidence": "New-message form captured and aborted; the reply fields InboxId and token come from the site's script, 2026-12-14"
   }
 ]

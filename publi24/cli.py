@@ -14,7 +14,7 @@ import sys
 from tempfile import TemporaryDirectory
 from urllib.parse import parse_qs, urlencode
 
-from . import history
+from . import account, history
 from .http import Client, Failure, ORIGIN, ROBOTS, SETTINGS, VERSION, checked, config, read_json
 from .listings import DEALS, KINDS, detail_page, search_page, slug
 from .schema import validate
@@ -62,6 +62,16 @@ def positive(value):
     return parsed
 
 
+def guid(value):
+    if not re.fullmatch(account.GUID, value):
+        raise argparse.ArgumentTypeError("expected an ad id like the one my-ads prints")
+    return value
+
+
+WRITES = {"reply", "edit-ad", "photo-add", "photo-remove", "photo-order"}
+ACCOUNT = WRITES | {"auth-import", "auth-status", "my-ads", "ad", "stats", "inbox"}
+
+
 def pagination(value):
     if not re.fullmatch(r"[1-9][0-9]{0,7}:[0-9]{1,4}", value):
         raise argparse.ArgumentTypeError("expected a page:offset cursor returned by search")
@@ -83,11 +93,22 @@ def parser():
         "drift": "Validate parser shapes against packaged fixtures offline; --live checks one data page.",
         "raw": "Return the body of an allowed public GET route.",
         "selftest": "Check read commands offline or run a paced public smoke test with --live.",
+        "auth-import": "Copy the Publi24 login cookies from a logged-in Chrome profile's files (one-time; no browser is started).",
+        "auth-status": "Show the saved session offline: login and clearance expiry, cookie names, user agent.",
+        "my-ads": "List your own ads with status, days left, views, phone reveals and message counts.",
+        "ad": "Read one own ad's edit form values and photo list.",
+        "stats": "Per-day statistics of one own ad: views, search appearances, favorites, phone reveals.",
+        "inbox": "List your message conversations (inbox, sent, or one ad's).",
+        "reply": "Preview or send a message in an existing conversation (needs --confirm to send).",
+        "edit-ad": "Preview or apply a new price and/or description on an own ad (needs --confirm to send).",
+        "photo-add": "Preview or upload one photo to an own ad (needs --confirm to send).",
+        "photo-remove": "Preview or delete one photo of an own ad (needs --confirm to send).",
+        "photo-order": "Preview or set the photo order of an own ad (needs --confirm to send).",
     }
     for name, help_text in commands.items():
         command = sub.add_parser(name, help=help_text, description=help_text)
         command.add_argument("--json", action="store_true", default=argparse.SUPPRESS, help="Emit one JSON envelope.")
-        if name in {"search", "detail", "snapshot", "diff", "history"}:
+        if name in {"search", "detail", "snapshot", "diff", "history", "my-ads", "inbox"}:
             command.add_argument("--format", choices=("jsonl", "csv"), help="Export rows without a JSON envelope.")
         if name in {"search", "detail", "raw"}:
             command.add_argument("--fresh", action="store_true", help="Bypass cached responses.")
@@ -125,6 +146,35 @@ def parser():
             command.add_argument("url", help="Absolute public Publi24 URL.")
         if name == "history":
             command.add_argument("id", help="Listing ID from search or detail.")
+        if name in WRITES:
+            command.add_argument("--confirm", action="store_true", help="Send the request. Without it only a preview is shown.")
+        if name in {"ad", "stats", "edit-ad", "photo-add", "photo-remove", "photo-order"}:
+            command.add_argument("ad_id", type=guid, help="Own ad id (the `id` that my-ads prints).")
+        if name == "my-ads":
+            command.add_argument("--list", dest="which", choices=tuple(account.LISTS), default="active", help="Which list (default: active).")
+        if name == "stats":
+            command.add_argument("--days", type=positive, default=30, help="Days of history (default: 30).")
+        if name == "inbox":
+            command.add_argument("--sent", action="store_true", help="Sent messages instead of the inbox.")
+            command.add_argument("--unread", action="store_true", help="Only unread conversations.")
+            command.add_argument("--ad", help="Only conversations about this ad (the `public_id` from my-ads).")
+        if name == "reply":
+            command.add_argument("inbox_id", help="Conversation id (the `id` of an inbox row).")
+            command.add_argument("--ad", required=True, help="The ad's `public_id`.")
+            command.add_argument("--title", required=True, help="The ad title, as the conversation shows it.")
+            command.add_argument("--text", required=True, help="Message text.")
+        if name == "edit-ad":
+            command.add_argument("--price", type=nonnegative, help="New price in the ad's currency.")
+            text = command.add_mutually_exclusive_group()
+            text.add_argument("--description", help="New description text.")
+            text.add_argument("--description-file", help="Read the new description from this file.")
+        if name == "photo-add":
+            command.add_argument("file", help="A .jpg, .jpeg, .png or .webp file.")
+        if name == "photo-remove":
+            command.add_argument("picture_id", type=positive, help="Picture id from `ad`.")
+        if name == "photo-order":
+            command.add_argument("--order", required=True, type=lambda v: [positive(x) for x in v.split(",")],
+                                 help="Every picture id from `ad`, comma separated, in the new order.")
         if name == "drift":
             command.add_argument("--url", help="Public search or detail URL for --live (defaults to an apartment search).")
     return p
@@ -267,7 +317,8 @@ def doctor(client, config_path, settings, live):
         fetch(client, ROBOTS, force=True)
     return {"tool_version": VERSION, "python_version": sys.version.split()[0],
             "config_path": str(config_path), "config_names": sorted(settings),
-            "supported_config_names": list(SETTINGS), "secret_names": [], "auth_source": "none",
+            "supported_config_names": list(SETTINGS), "secret_names": [],
+            "auth_source": "chrome-cookies" if account.status(client)["cookie_names"] else "none",
             "cache_path": str(client.cache), "state_path": str(client.state),
             "history_path": str(history.database()), "max_age_seconds": client.max_age,
             "robots": client.robots_status(), "clock": read_json(client.clock), "exit_codes": EXIT}
@@ -376,6 +427,39 @@ def selftest(live):
     return {"live": live, "rows": rows}
 
 
+def account_command(client, args, settings, warnings):
+    name = args.command
+    if name == "auth-import":
+        return account.import_session(client, settings), "ok"
+    if name == "auth-status":
+        return account.status(client), "ok"
+    if name == "my-ads":
+        return account.my_ads(client, args.which, warnings), "ok"
+    if name == "inbox":
+        return account.inbox(client, args.sent, args.unread, args.ad), "ok"
+    if name in ("ad", "stats"):
+        data = account.ad(client, args.ad_id) if name == "ad" else account.stats(client, args.ad_id, args.days)
+        return ({"rows": [data]}, "ok") if data else ({"rows": []}, "not_found")
+    if name == "edit-ad":
+        if args.price is None and args.description is None and args.description_file is None:
+            raise Failure(2, "Give --price and/or --description or --description-file")
+        text = args.description
+        if args.description_file:
+            text = Path(args.description_file).read_text(encoding="utf-8")
+        plan = account.edit_plan(client, args.ad_id, args.price, text)
+    elif name == "reply":
+        plan = account.reply_plan(client, args.inbox_id, args.ad, args.title, args.text)
+    elif name == "photo-add":
+        plan = account.upload_plan(client, args.ad_id, args.file)
+    elif name == "photo-remove":
+        plan = account.remove_plan(client, args.ad_id, args.picture_id)
+    else:
+        plan = account.order_plan(client, args.ad_id, args.order)
+    if plan is None:
+        return {"rows": []}, "not_found"
+    return (account.send(client, plan) if args.confirm else account.preview(plan)), "ok"
+
+
 def export(rows, output_format, stream):
     if output_format == "jsonl":
         for row in rows:
@@ -446,6 +530,8 @@ def main(argv=None, *, min_interval=0, history_path=None, client_type=Client):
             data.pop("time")
             if data["status"] != 200:
                 outcome = "not_found"
+        elif args.command in ACCOUNT:
+            data, outcome = account_command(client, args, settings, warnings)
         elif args.command == "selftest":
             data = selftest(args.live)
             if any(row["status"] == "fail" for row in data["rows"]):
@@ -470,8 +556,10 @@ def main(argv=None, *, min_interval=0, history_path=None, client_type=Client):
             next_step = "See the failed command and reason in the selftest output."
         else:
             data = None
+        if exit_code == 5 and args.command in ACCOUNT:
+            next_step = account.RELOGIN
         error = {"code": exc.kind, "message": message, "retryable": exc.retryable,
-                 "write_happened": False, "next_step": next_step}
+                 "write_happened": exc.write_happened, "next_step": exc.next_step or next_step}
     if client:
         data = {"requests": client.requests, "cache_hits": client.cache_hits, **(data or {})}
     if not json_requested and data and "live" in data and "rows" in data:
