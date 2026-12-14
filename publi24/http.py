@@ -1,4 +1,4 @@
-"""Paced, anonymous GETs to the public site."""
+"""Paced GETs to the public site: anonymous, or with the saved session when there is one."""
 from contextlib import closing, contextmanager
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
@@ -146,7 +146,7 @@ def read_json(path):
 
 
 def retry_until(headers, default):
-    value = (headers.get("Retry-After") or "").strip()
+    value = (headers.get("retry-after") or "").strip()
     if value.isdigit():
         return time.time() + max(1, int(value))
     if value:
@@ -213,7 +213,12 @@ class Client:
             yield clock
 
     def exchange(self, clock, url):
-        """Pace, send and classify one anonymous GET (inside gate()). Challenges and 403/429 start the cooldown."""
+        """Pace, send and classify one GET (inside gate()). Challenges and 403/429 start the cooldown. With a saved session
+        (auth-import) it goes through cli-session with the owner Chrome's cookies and UA: Cloudflare challenges anonymous requests."""
+        from . import account  # imported here: account imports this module
+        if account.read_jar(account.files()[0]):
+            reply = account.send_saved(self, "GET", url)  # cli-session paces on this clock file and halts on its own stops
+            return reply.status, reply.headers, reply.body, reply.body[:24000].lower()
         delay = max(self.min_interval, random.uniform(1, 2), self.policy.delay if self.policy else 0)
         elapsed = time.time() - clock.get("last", 0)  # wall clock, like cli-session's pacer, which shares this file
         if 0 <= elapsed < delay:

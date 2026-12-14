@@ -1,7 +1,8 @@
 # Publi24 CLI
 
 Search public Romanian real-estate listings, read details and compare locally
-observed asking prices. This unofficial client uses anonymous HTTPS GETs. It also
+observed asking prices. This unofficial client uses HTTPS GETs, anonymous until
+`publi24 auth-import` saves a session, which public reads then use too. It also
 manages your own ads, statistics, photos and messages with the login cookies of
 your own Chrome, over plain HTTP; it never starts or drives a browser.
 

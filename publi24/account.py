@@ -171,22 +171,23 @@ def call(client, method, url, data=None, headers=None):
     route(method, url)
     if not read_jar(files()[0]):
         raise login_failure("No saved Publi24 session.", "Run publi24 auth-import.")
-
-    def run():
-        site = session(client)
-        try:
-            reply = site.request(method, url, headers_for(headers), data)
-        except (Blocked, LoggedOut) as stop:
-            raise stopped(site, stop) from None
-        except OSError as exc:
-            raise Failure(4, "Publi24 connection failed", retryable=True) from exc
-        if reply.status >= 500:
-            site.pacer.halt(f"HTTP {reply.status}", reply.headers.get("retry-after") or 60)
-            raise Failure(4, f"HTTP {reply.status}. Site backoff until " + stamp(site.pacer.state()["until"]), retryable=True)
-        return reply
-
-    reply = client.account(url, run)
+    reply = client.account(url, lambda: send_saved(client, method, url, data, headers))
     return reply.status, reply.headers, reply.body.decode("utf-8-sig", errors="replace")
+
+
+def send_saved(client, method, url, data=None, headers=None):
+    """One request with the saved session, inside the caller's gate. Public reads use it too: Cloudflare challenges cookieless requests."""
+    site = session(client)
+    try:
+        reply = site.request(method, url, headers_for(headers), data)
+    except (Blocked, LoggedOut) as stop:
+        raise stopped(site, stop) from None
+    except OSError as exc:
+        raise Failure(4, "Publi24 connection failed", retryable=True) from exc
+    if reply.status >= 500:
+        site.pacer.halt(f"HTTP {reply.status}", reply.headers.get("retry-after") or 60)
+        raise Failure(4, f"HTTP {reply.status}. Site backoff until " + stamp(site.pacer.state()["until"]), retryable=True)
+    return reply
 
 
 def page(client, path):

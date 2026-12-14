@@ -507,3 +507,20 @@ def test_other_cookies_changing_in_chrome_do_not_trigger_a_renewal(acct):
     acct.chrome[:] = [entry("cf_clearance", "old"), entry(".ASPXAUTH", "secret-login", "www.publi24.ro"), entry("OnlineStatus", "other")]
     acct.routes[("GET", "/pagini-personale")] = CHALLENGE
     assert acct("my-ads")[0] == 5 and len(own_ads(acct)) == 1  # no same-account check, no repeat
+
+
+def test_public_reads_use_the_saved_session_when_there_is_one(acct):
+    search = cli.fixture_urls()["search"]
+    acct.routes[("GET", search.split("publi24.ro", 1)[1])] = by_cookie("cf_clearance=old", (200, {}, cli.fixture("search")["body"]), CHALLENGE)
+    code, out = acct("search", "--county", "Brașov", "--city", "Brașov", "--limit", "1")
+    assert code == 0 and out["data"]["rows"] and out["data"]["requests"] == 2
+    for request in acct.seen:  # robots.txt too
+        assert "cf_clearance=old" in request["headers"]["cookie"] and "Chrome/150.0.0.0" in request["headers"]["user-agent"]
+
+
+def test_a_challenged_public_read_cools_down_once_chrome_has_nothing_newer(acct, tmp_path):
+    search = cli.fixture_urls()["search"]
+    acct.chrome[:] = [entry("cf_clearance", "old"), entry(".ASPXAUTH", "secret-login", "www.publi24.ro")]
+    acct.routes[("GET", search.split("publi24.ro", 1)[1])] = CHALLENGE
+    code, out = acct("search", "--county", "Brașov", "--city", "Brașov")
+    assert (code, out["error"]["code"]) == (5, "blocked") and clock(tmp_path)["reason"] == "challenge"

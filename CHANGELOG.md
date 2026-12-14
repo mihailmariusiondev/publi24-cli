@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Public reads (`search`, `detail`, `snapshot`, `raw`, robots.txt) use the saved session when there is one: Cloudflare now challenges cookieless requests.
 - Own-account requests use `cli-session`: Chrome's TLS fingerprint, user agent and Client Hints, and the public reads' cooldown file. A logged-out or challenged read re-reads the Chrome profile's cookies once and repeats once (never a write); the swap is refused when Chrome's own-ads page lists none of the ads this CLI saw. The saved session is now `cookies.json`: run `publi24 auth-import` again.
 
 - Own-account commands: `auth-import`, `auth-status`, `my-ads`, `ad`, `stats`, `inbox`, `reply`, `edit-ad`, `photo-add`, `photo-remove`, `photo-order`. The session is the owner's Chrome cookies read from the profile files (dependency `cli-session`); no browser is started. Writes preview unless `--confirm`.
