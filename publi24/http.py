@@ -191,6 +191,12 @@ class Client:
         key = hashlib.sha256(url.encode()).hexdigest()
         return self.cache / (key + ".json")
 
+    def forget(self):
+        """A write changed the site: no cached public page may answer the read-back. The robots policy stays."""
+        for entry in self.cache.glob("*.json"):
+            if entry != self.cached(ROBOTS):
+                entry.unlink(missing_ok=True)
+
     def robots_status(self):
         cached = read_json(self.cached(ROBOTS))
         if cached is None:

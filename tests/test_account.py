@@ -524,3 +524,19 @@ def test_a_challenged_public_read_cools_down_once_chrome_has_nothing_newer(acct,
     acct.routes[("GET", search.split("publi24.ro", 1)[1])] = CHALLENGE
     code, out = acct("search", "--county", "Brașov", "--city", "Brașov")
     assert (code, out["error"]["code"]) == (5, "blocked") and clock(tmp_path)["reason"] == "challenge"
+
+
+def test_a_confirmed_write_clears_cached_pages_so_the_read_back_is_live(acct):
+    """P6: after photo-order the next `detail` answered from cache and the agent opened Chrome to see the live page."""
+    page = cli.fixture("detail")
+    path = cli.fixture_urls()["detail"].split("publi24.ro", 1)[1]
+    acct.routes[("GET", path)] = (200, {}, page["body"])
+    edit_routes(acct)
+    acct.routes[("GET", "/pagini-personale")] = (200, {}, f'<input name="__RequestVerificationToken" value="{TOKEN}">')
+    acct.routes[("POST", "/PlaceAd/ReorderPictures")] = (200, {}, "True")
+    url = cli.fixture_urls()["detail"]
+    pages = lambda: [r for r in acct.seen if r["url"] == url]
+    assert acct("detail", url)[0] == 0 and acct("detail", url)[0] == 0 and len(pages()) == 1  # the second read is cached
+    assert acct("photo-order", GUID, "--order", "12,11")[0] == 0 and acct("detail", url)[0] == 0 and len(pages()) == 1  # a preview changes nothing
+    assert acct("photo-order", GUID, "--order", "12,11", "--confirm")[0] == 0
+    assert acct("detail", url)[0] == 0 and len(pages()) == 2  # live again

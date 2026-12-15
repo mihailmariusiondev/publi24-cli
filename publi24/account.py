@@ -338,6 +338,8 @@ def write(client, what, method, url, body, headers):
             exc.write_happened, exc.retryable = True, False
             exc.next_step = f"The {what} may have been applied: read it back before sending again."
         raise
+    finally:
+        client.forget()  # the read-back must be live, never a page cached before the write
 
 
 def rejected(what, code, detail=""):
