@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- A mistyped command or flag is a usage envelope (exit 2) that names the bad word and puts the corrected full command in `next_step` (`Did you mean \`publi24 doctor --live\`?`), else the `--help` to run. `cli-session` pin bumped for its `hint()`.
+
 - Account pages as commands (`docs/COVERAGE.md` maps every site feature): `profile`, `phones`, `notification-settings`, `credits`, `loyalty`, `missions`, `billing-addresses`, `cards`, `courier-ads`, `counters`, and the paged lists `notifications`, `saved-searches`, `followed-users`, `transactions` (`--page`, `--limit`, `next_cursor`). New write `ad-action ID deactivate|activate|remove|auto-renew` (previews unless `--confirm`, then reads the lists back).
 - A `--confirm` write (`edit-ad`, `reply`, `photo-add`, `photo-remove`, `photo-order`) clears the cached public pages, so a `detail` after it reads the live page instead of an answer cached before the write. The robots policy stays cached.
 

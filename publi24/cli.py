@@ -14,6 +14,8 @@ import sys
 from tempfile import TemporaryDirectory
 from urllib.parse import parse_qs, urlencode
 
+from cli_session.cli import hint
+
 from . import account, history
 from .http import Client, Failure, ORIGIN, ROBOTS, SETTINGS, VERSION, checked, config, read_json
 from .listings import DEALS, KINDS, detail_page, search_page, slug
@@ -34,12 +36,21 @@ TOWNS = json.loads(files("publi24").joinpath("towns.json").read_text())
 SORTS = {"newest": ("date", "desc"), "price-asc": ("price", "asc"), "price-desc": ("price", "desc")}  # orderby, ordered
 
 
+ARGV = []  # the arguments being parsed: a usage error's next_step quotes them with the typo fixed
+
+
 class Parser(argparse.ArgumentParser):
     def __init__(self, **kwargs):
         super().__init__(allow_abbrev=False, **kwargs)
 
+    def parse_args(self, args=None, namespace=None):
+        ARGV[:] = sys.argv[1:] if args is None else args
+        return super().parse_args(args, namespace)
+
     def error(self, message):
-        raise Failure(2, message)
+        failure = Failure(2, message)
+        failure.next_step = hint(parser(), ARGV, message)
+        raise failure
 
 
 def nonnegative(value):

@@ -138,6 +138,17 @@ def test_empty_and_not_found(run):
     assert run("detail", DETAIL, "--json")[1]["outcome"] == "not_found"
 
 
+@pytest.mark.parametrize("args, word, fix", [
+    (("doctr",), "doctr", "Did you mean `publi24 doctor --json`?"),
+    (("doctor", "--liev"), "--liev", "Did you mean `publi24 doctor --live --json`?"),
+    (("search", "--coun", "Brasov"), "--coun", "Did you mean `publi24 search --county Brasov --json`?"),
+    (("doctor", "--zzz"), "--zzz", "Run `publi24 doctor --help`."),
+])
+def test_usage_errors_name_the_fix(run, args, word, fix):
+    code, value = run(*args, "--json")
+    assert code == 2 and word in value["error"]["message"] and value["error"]["next_step"] == fix and run.calls == []
+
+
 @pytest.mark.parametrize("args", [
     ("search", "--coun", "Brasov"), ("detail",), ("raw", "/DetailAd/IncrementViewHit"),
     ("raw", "https://www.publi24.ro/DetailAd/IncrementViewHit?adid=sample"),
