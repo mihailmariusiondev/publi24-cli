@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `--fields a,b` keeps only those keys of each row on `search`, `snapshot`, `history`, `my-ads`, `inbox`, the paged account lists and the single-read account commands. A snapshot is saved with whole rows. An unknown field is a usage error that lists the real ones.
+
 - Rule 16 request budget: `search` and `snapshot` stop after 20 network requests per run (200 with `--all`, and for `snapshot`), detail pages included, and return `next_cursor` with `truncated`. Room and surface filters no longer fetch detail pages on their own: a card without the value is skipped and counted in `unverified` unless `--details` is given, which reads inside the budget. A snapshot cut by the budget is not saved (`snapshot_id` null, a warning). New `--dry-run` on both prints `estimated_requests` and `max_requests` without a request.
 
 - A mistyped command or flag is a usage envelope (exit 2) that names the bad word and puts the corrected full command in `next_step` (`Did you mean \`publi24 doctor --live\`?`), else the `--help` to run. `cli-session` pin bumped for its `hint()`.

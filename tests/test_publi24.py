@@ -149,6 +149,21 @@ def test_usage_errors_name_the_fix(run, args, word, fix):
     assert code == 2 and word in value["error"]["message"] and value["error"]["next_step"] == fix and run.calls == []
 
 
+def test_fields_project_rows_but_the_snapshot_keeps_whole_ones(run):
+    flags = ("--county", "Brasov", "--city", "Brasov")
+    html = cli.fixture("search")["body"].split('<ul class="pagination">')[0].replace('content="21"', 'content="1"')
+    run.replies[SEARCH] = (200, {}, html)
+    rows = run("search", *flags, "--fields", "title,price", "--json")[1]["data"]["rows"]
+    assert rows and all(set(row) == {"title", "price"} for row in rows)
+    snapshot = run("snapshot", *flags, "--fields", "title", "--json")[1]["data"]
+    assert snapshot["snapshot_id"] == 1 and all(set(row) == {"title"} for row in snapshot["rows"])
+    assert "currency" in run("history", ID, "--json")[1]["data"]["rows"][0]
+    code, value = run("search", *flags, "--fields", "titel", "--json")
+    assert code == 2 and "titel" in value["error"]["message"] and "'title'" in value["error"]["next_step"]
+    code, value = run("search", *flags, "--feilds", "title", "--json")
+    assert code == 2 and value["error"]["next_step"] == "Did you mean `publi24 search --county Brasov --city Brasov --fields title --json`?"
+
+
 @pytest.mark.parametrize("args", [
     ("search", "--coun", "Brasov"), ("detail",), ("raw", "/DetailAd/IncrementViewHit"),
     ("raw", "https://www.publi24.ro/DetailAd/IncrementViewHit?adid=sample"),

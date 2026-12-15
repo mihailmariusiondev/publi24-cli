@@ -2,6 +2,7 @@
 import argparse
 from contextlib import redirect_stdout
 import csv
+import difflib
 import hashlib
 from importlib.resources import files
 from io import StringIO
@@ -53,6 +54,21 @@ class Parser(argparse.ArgumentParser):
         failure = Failure(2, message)
         failure.next_step = hint(parser(), ARGV, message)
         raise failure
+
+
+def fields(value):
+    return [f for f in value.split(",") if f]
+
+
+def project(rows, wanted):
+    known = {key for row in rows for key in row}
+    for field in wanted:
+        if rows and field not in known:
+            close = difflib.get_close_matches(field, sorted(known), 1, 0.6)
+            failure = Failure(2, f"unknown field {field!r} in --fields")
+            failure.next_step = (f"Did you mean {close[0]!r}? " if close else "") + "The fields of this command's rows: " + ", ".join(sorted(known)) + "."
+            raise failure
+    return [{field: row.get(field) for field in wanted} for row in rows]
 
 
 def nonnegative(value):
@@ -139,6 +155,8 @@ def parser():
         command.add_argument("--json", action="store_true", default=argparse.SUPPRESS, help="Emit one JSON envelope.")
         if name in {"search", "detail", "snapshot", "diff", "history", "my-ads", "inbox"}:
             command.add_argument("--format", choices=("jsonl", "csv"), help="Export rows without a JSON envelope.")
+        if name in {"search", "snapshot", "history", "my-ads", "inbox"} | set(account.ONE) | set(account.PAGED):
+            command.add_argument("--fields", type=fields, metavar="A,B", help="Keep only these keys of each row (for example title,price).")
         if name in {"search", "detail", "raw"}:
             command.add_argument("--fresh", action="store_true", help="Bypass cached responses.")
         if name in {"doctor", "drift", "selftest"}:
@@ -613,6 +631,8 @@ def main(argv=None, *, min_interval=0, history_path=None, client_type=Client):
                 warnings.append(f"The snapshot needs more than {BUDGET_ALL} requests, so it was not saved. Narrow the filters.")
             else:
                 data.update(history.record(scope, data, history_path))
+        if getattr(args, "fields", None):  # after the snapshot is saved: the history keeps whole rows
+            data["rows"] = project(data["rows"], args.fields)
         if warnings:
             data["warnings"] = warnings
         if outcome == "ok" and "rows" in data and not data["rows"]:

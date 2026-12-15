@@ -136,12 +136,12 @@ usage: publi24 [-h] [--version] [--json]
 **`search`** — Find public listings with a bounded result by default.
 
 ```text
-usage: publi24 search [-h] [--json] [--format {jsonl,csv}] [--fresh] [--soft-drift |
-       --strict-drift] [--deal {sale,rent}] [--kind {apartments,houses,land}] [--county
-       COUNTY] [--city CITY] [--min-price MIN_PRICE] [--max-price MAX_PRICE] [--currency
-       {eur,ron}] [--rooms ROOMS] [--min-surface MIN_SURFACE] [--max-surface MAX_SURFACE]
-       [--floor FLOOR] [--seller {private,agency}] [--limit LIMIT | --all] [--cursor CURSOR]
-       [--sort {newest,price-asc,price-desc}] [--details] [--dry-run]
+usage: publi24 search [-h] [--json] [--format {jsonl,csv}] [--fields A,B] [--fresh]
+       [--soft-drift | --strict-drift] [--deal {sale,rent}] [--kind {apartments,houses,land}]
+       [--county COUNTY] [--city CITY] [--min-price MIN_PRICE] [--max-price MAX_PRICE]
+       [--currency {eur,ron}] [--rooms ROOMS] [--min-surface MIN_SURFACE] [--max-surface
+       MAX_SURFACE] [--floor FLOOR] [--seller {private,agency}] [--limit LIMIT | --all]
+       [--cursor CURSOR] [--sort {newest,price-asc,price-desc}] [--details] [--dry-run]
 ```
 
 **`detail`** — Read one public listing by URL.
@@ -154,11 +154,11 @@ usage: publi24 detail [-h] [--json] [--format {jsonl,csv}] [--fresh] [--soft-dri
 **`snapshot`** — Observe all matching listings and save a local SQLite snapshot.
 
 ```text
-usage: publi24 snapshot [-h] [--json] [--format {jsonl,csv}] [--soft-drift | --strict-drift]
-       [--deal {sale,rent}] [--kind {apartments,houses,land}] [--county COUNTY] [--city CITY]
-       [--min-price MIN_PRICE] [--max-price MAX_PRICE] [--currency {eur,ron}] [--rooms ROOMS]
-       [--min-surface MIN_SURFACE] [--max-surface MAX_SURFACE] [--floor FLOOR] [--seller
-       {private,agency}] [--details] [--dry-run]
+usage: publi24 snapshot [-h] [--json] [--format {jsonl,csv}] [--fields A,B] [--soft-drift |
+       --strict-drift] [--deal {sale,rent}] [--kind {apartments,houses,land}] [--county
+       COUNTY] [--city CITY] [--min-price MIN_PRICE] [--max-price MAX_PRICE] [--currency
+       {eur,ron}] [--rooms ROOMS] [--min-surface MIN_SURFACE] [--max-surface MAX_SURFACE]
+       [--floor FLOOR] [--seller {private,agency}] [--details] [--dry-run]
 ```
 
 **`diff`** — Compare the last two local snapshots for a search.
@@ -173,7 +173,7 @@ usage: publi24 diff [-h] [--json] [--format {jsonl,csv}] [--deal {sale,rent}] [-
 **`history`** — Read local observations for a listing ID.
 
 ```text
-usage: publi24 history [-h] [--json] [--format {jsonl,csv}] id
+usage: publi24 history [-h] [--json] [--format {jsonl,csv}] [--fields A,B] id
 ```
 
 **`doctor`** — Show local configuration and cached robots policy.
@@ -215,7 +215,7 @@ usage: publi24 auth-status [-h] [--json]
 **`my-ads`** — List your own ads with status, days left, views, phone reveals and message counts.
 
 ```text
-usage: publi24 my-ads [-h] [--json] [--format {jsonl,csv}] [--list
+usage: publi24 my-ads [-h] [--json] [--format {jsonl,csv}] [--fields A,B] [--list
        {active,inactive,waiting,rejected}]
 ```
 
@@ -234,85 +234,86 @@ usage: publi24 stats [-h] [--json] [--days DAYS] ad_id
 **`inbox`** — List your message conversations (inbox, sent, or one ad's).
 
 ```text
-usage: publi24 inbox [-h] [--json] [--format {jsonl,csv}] [--sent] [--unread] [--ad AD]
+usage: publi24 inbox [-h] [--json] [--format {jsonl,csv}] [--fields A,B] [--sent] [--unread]
+       [--ad AD]
 ```
 
 **`profile`** — Your account profile (name, county, city, phone, notification flags).
 
 ```text
-usage: publi24 profile [-h] [--json]
+usage: publi24 profile [-h] [--json] [--fields A,B]
 ```
 
 **`phones`** — The phone numbers saved on your account.
 
 ```text
-usage: publi24 phones [-h] [--json]
+usage: publi24 phones [-h] [--json] [--fields A,B]
 ```
 
 **`notification-settings`** — Your e-mail, push and newsletter notification settings.
 
 ```text
-usage: publi24 notification-settings [-h] [--json]
+usage: publi24 notification-settings [-h] [--json] [--fields A,B]
 ```
 
 **`credits`** — Your credit balance.
 
 ```text
-usage: publi24 credits [-h] [--json]
+usage: publi24 credits [-h] [--json] [--fields A,B]
 ```
 
 **`loyalty`** — Your loyalty points and activity streak.
 
 ```text
-usage: publi24 loyalty [-h] [--json]
+usage: publi24 loyalty [-h] [--json] [--fields A,B]
 ```
 
 **`missions`** — Your loyalty missions of the day.
 
 ```text
-usage: publi24 missions [-h] [--json]
+usage: publi24 missions [-h] [--json] [--fields A,B]
 ```
 
 **`billing-addresses`** — Your saved billing addresses.
 
 ```text
-usage: publi24 billing-addresses [-h] [--json]
+usage: publi24 billing-addresses [-h] [--json] [--fields A,B]
 ```
 
 **`cards`** — Your saved payment cards (masked).
 
 ```text
-usage: publi24 cards [-h] [--json]
+usage: publi24 cards [-h] [--json] [--fields A,B]
 ```
 
 **`courier-ads`** — Your ads that can be sent by courier.
 
 ```text
-usage: publi24 courier-ads [-h] [--json]
+usage: publi24 courier-ads [-h] [--json] [--fields A,B]
 ```
 
 **`notifications`** — Your notification list, newest first.
 
 ```text
-usage: publi24 notifications [-h] [--json] [--page PAGE] [--limit LIMIT]
+usage: publi24 notifications [-h] [--json] [--fields A,B] [--page PAGE] [--limit LIMIT]
 ```
 
 **`saved-searches`** — Your saved searches (search agents).
 
 ```text
-usage: publi24 saved-searches [-h] [--json] [--page PAGE] [--limit LIMIT]
+usage: publi24 saved-searches [-h] [--json] [--fields A,B] [--page PAGE] [--limit LIMIT]
 ```
 
 **`followed-users`** — The sellers you follow.
 
 ```text
-usage: publi24 followed-users [-h] [--json] [--page PAGE] [--limit LIMIT]
+usage: publi24 followed-users [-h] [--json] [--fields A,B] [--page PAGE] [--limit LIMIT]
 ```
 
 **`transactions`** — Your credit transaction history.
 
 ```text
-usage: publi24 transactions [-h] [--json] [--page PAGE] [--limit LIMIT]
+usage: publi24 transactions [-h] [--json] [--fields A,B] [--page PAGE] [--limit LIMIT]
 ```
 
 **`counters`** — Cheap counters: active ads, new messages, unread notifications, auto-reposts, job counters.

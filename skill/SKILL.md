@@ -15,6 +15,7 @@ command's `--help` for flags.
 publi24 search --city Brașov --rooms 2 --limit 10 --json   # a town finds its county; villages need --county
 publi24 search --city Brașov --deal rent --sort newest --json
 publi24 search --deal rent --county Brașov --max-price 700 --format csv
+publi24 search --city Brașov --fields title,price --json   # keep only these keys of each row
 publi24 snapshot --county Brașov --city Brașov --json
 ```
 
