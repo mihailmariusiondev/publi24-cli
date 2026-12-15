@@ -1,6 +1,6 @@
 ---
 name: publi24-cli
-description: Search public Romanian real-estate listings on Publi24, read listing details, export datasets, compare local price snapshots, and manage your own Publi24 ads (list, stats, inbox, edit price/description, photos).
+description: "Use for any Publi24.ro task: search Romanian real-estate listings, read one, snapshot prices, manage my ads, stats, inbox and photos. The publi24 CLI does it with no browser, so never open publi24.ro in Chrome for these."
 ---
 
 # Publi24 CLI
@@ -50,3 +50,10 @@ Exit 5 on an account command is Cloudflare: stop, open publi24.ro once in that
 Chrome so its cookies refresh; the CLI re-reads them itself after the cooldown.
 Exit 3 means the login ended or Chrome holds another account: log in again in
 that Chrome (`auth-import` switches accounts on purpose). Not implemented: reading one conversation.
+
+## Traps
+
+- Pipes: `set -o pipefail` first, or the exit code you see is the pipe's, not the CLI's. Never `| head -c N` on JSON (it cuts the envelope mid-object): use `--json | jq '...'` or the limit flag (`--limit N`).
+- Exit codes: 0 ok or preview, 1 local failure, 2 usage (fix the arguments), 3 not logged in or session expired, 4 upstream failed or response drift (`write_unverified`: a write may have landed, read it back, never resend), 5 blocked or cool-down (stop and report, never loop). Read `ok`, `outcome`, `exit_code` and the `next_step` hint of the JSON envelope, not the message text.
+- Search flags are publi24's own: `publi24 search --city Brașov --deal rent --kind apartments --max-price 500 --json`. Siblings differ (olx `--property --price-max`, storia `--transaction --estate`, imobiliare `--category`): run `publi24 search --help`, never carry flags across.
+- Own ads: `publi24 my-ads --json`, `publi24 ad AD_ID --json` (it holds the photo list; there is no `photo-list`). Read a write back with `publi24 detail URL --fresh --json` (`--fresh` skips the cache). Writes preview until `--confirm`.
