@@ -18,9 +18,12 @@ publi24 search --deal rent --county Brașov --max-price 700 --format csv
 publi24 snapshot --county Brașov --city Brașov --json
 ```
 
-Use the URL from a result with `publi24 detail "$LISTING_URL" --json`. Use
-`--all` when an exhaustive search is needed and `--details` to fetch a
-detail page per result. Use `diff` with the snapshot's filters to compare
+Use the URL from a result with `publi24 detail "$LISTING_URL" --json`. A run
+stops after 20 requests (200 with `--all` and for `snapshot`, detail pages
+included) and returns `next_cursor` with `truncated`: repeat with `--cursor`
+to continue; `--dry-run` prints the estimate. Use `--details` only when the
+detail fields are needed (a rooms or surface filter skips cards that omit the value
+unless `--details` is given). Use `diff` with the snapshot's filters to compare
 two runs. `history` takes a listing ID and reads local observations.
 
 The tool sends public GETs only. Keep runs sequential and small. On exit

@@ -36,6 +36,8 @@ TOWNS = json.loads(files("publi24").joinpath("towns.json").read_text())
 SORTS = {"newest": ("date", "desc"), "price-asc": ("price", "asc"), "price-desc": ("price", "desc")}  # orderby, ordered
 
 
+BUDGET, BUDGET_ALL = 20, 200  # CONTRACT rule 16: network requests per run, then stop with next_cursor
+PAGE_ROWS = 20  # assumed rows per search page (no capture of the page size exists), only for the --dry-run estimate
 ARGV = []  # the arguments being parsed: a usage error's next_step quotes them with the typo fixed
 
 
@@ -168,7 +170,9 @@ def parser():
             command.add_argument("--cursor", type=pagination, help="Resume from next_cursor.")
             command.add_argument("--sort", choices=tuple(SORTS), help="Publi24's own order (default: the site's, newest first).")
         if name in {"search", "snapshot"}:
-            command.add_argument("--details", action="store_true", help="GET the detail page for every returned listing.")
+            command.add_argument("--details", action="store_true", help="GET one detail page per returned listing, inside the request budget "
+                                                                        "(20 per run, 200 with --all or snapshot). Also needed to filter on a rooms or surface the search card omits.")
+            command.add_argument("--dry-run", action="store_true", help="Send nothing; print the estimated and the maximum request count.")
         if name in {"detail", "raw"}:
             command.add_argument("url", help="Absolute public Publi24 URL.")
         if name == "history":
@@ -279,10 +283,14 @@ def with_detail(client, row, warnings):
 
 def search(client, args, url, locations, warnings):
     result = {"source_url": url, "rows": [], "pages": 0, "detail_pages": 0,
-              "next_cursor": None, "site_reported_total": None, "site_build": None}
+              "next_cursor": None, "truncated": False, "unverified": 0, "site_reported_total": None, "site_build": None}
     rows = result["rows"]
     page, offset = getattr(args, "cursor", None) or (1, 0)
-    limit = None if args.command == "snapshot" or args.all else args.limit or 20
+    every = args.command == "snapshot" or args.all
+    limit = None if every else args.limit or 20
+    budget = BUDGET_ALL if every else BUDGET
+    result["max_requests"] = budget
+    start = client.requests
     next_url = url + (("&" if "?" in url else "?") + f"pag={page}" if page > 1 else "")
     seen = set()
     surface = "land_m2" if args.kind == "land" else "usable_m2"
@@ -290,6 +298,9 @@ def search(client, args, url, locations, warnings):
     filters_price = args.min_price is not None or args.max_price is not None
     currency = (args.currency or "eur").upper()
     while next_url:
+        if client.requests - start >= budget:
+            result["next_cursor"] = f"{page}:{offset}"
+            break
         parts, base = checked(next_url, "search"), checked(url, "search")
         params = parse_qs(parts.query)
         if (parts.path != base.path or {k: v for k, v in params.items() if k != "pag"} != parse_qs(base.query)
@@ -323,9 +334,15 @@ def search(client, args, url, locations, warnings):
                 continue
             needs_detail = ((args.rooms is not None and row["rooms"] is None) or
                             (filters_surface and row[surface] is None))
+            if needs_detail and not args.details:  # the card cannot confirm the filter and a detail read is not asked for
+                result["unverified"] += 1
+                continue
             if not needs_detail and not in_range(row[surface], args.min_surface, args.max_surface):
                 continue
-            if args.details or needs_detail:
+            if args.details:
+                if client.requests - start >= budget:
+                    result["next_cursor"] = f"{page}:{index}"
+                    break
                 result["detail_pages"] += 1
                 row = with_detail(client, row, warnings)
             if args.rooms is not None and row["rooms"] != args.rooms:
@@ -343,6 +360,8 @@ def search(client, args, url, locations, warnings):
                 elif next_url:
                     result["next_cursor"] = f"{page + 1}:0"
                 return result
+        if result["next_cursor"]:  # the budget ran out inside this page
+            break
         page, offset = page + 1, 0
     return result
 
@@ -546,8 +565,15 @@ def main(argv=None, *, min_interval=0, history_path=None, client_type=Client):
                 data = {"source_url": url, **history.compare(scope, history_path, warnings=warnings)}
                 if len(data["snapshots"]) < 2:
                     outcome = "insufficient_snapshots"
+            elif args.dry_run:
+                every = args.command == "snapshot" or args.all
+                budget = BUDGET_ALL if every else BUDGET
+                rows = None if every else args.limit or 20
+                data = {"dry_run": True, "max_requests": budget, "rows": [], "estimated_requests": budget if rows is None else
+                        min(budget, -(-rows // PAGE_ROWS) + (rows if args.details else 0))}
             else:
                 data = search(client, args, url, locations, warnings)
+                data["truncated"] = bool(data["next_cursor"])
         elif args.command == "history":
             if not re.fullmatch(r"[a-z0-9]{32}", args.id):
                 raise Failure(2, "Use the listing ID returned by search or detail")
@@ -581,8 +607,12 @@ def main(argv=None, *, min_interval=0, history_path=None, client_type=Client):
                 raise Failure(4, "One or more read checks failed. See the selftest rows.", "selftest_failed")
         if strict and warnings:
             raise Failure(4, warnings[0], "drift")
-        if args.command == "snapshot":
-            data.update(history.record(scope, data, history_path))
+        if args.command == "snapshot" and not args.dry_run:
+            if data["truncated"]:  # a partial snapshot would make diff report the unread rest as removed
+                data["snapshot_id"] = None
+                warnings.append(f"The snapshot needs more than {BUDGET_ALL} requests, so it was not saved. Narrow the filters.")
+            else:
+                data.update(history.record(scope, data, history_path))
         if warnings:
             data["warnings"] = warnings
         if outcome == "ok" and "rows" in data and not data["rows"]:

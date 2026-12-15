@@ -713,3 +713,65 @@ def test_server_error_backs_off_and_refuses_next_read_offline(run, status):
     calls = list(run.calls)
     code, response = run("detail", DETAIL, "--json")
     assert code == 4 and run.calls == calls and "backoff" in response["error"]["message"]
+
+
+def serve_pages(run, pages):
+    """A search of `pages` pages, one distinct ad each, with a detail page for every ad."""
+    first, detail = run.replies[SEARCH][2], cli.fixture("detail")["body"]
+    for n in range(1, pages + 1):
+        ident = f"{n:032x}"
+        html = first.replace("a" * 32, ident).replace('class="current"><a>1', f'class="current"><a>{n}')
+        html = html.replace("?pag=2", f"?pag={n + 1}")
+        if n == pages:
+            html = html.split('<ul class="pagination">')[0] + "</body></html>"
+        run.replies[SEARCH + (f"?pag={n}" if n > 1 else "")] = (200, {}, html)
+        run.replies[DETAIL.replace("a" * 32, ident)] = (200, {}, detail)
+
+
+@pytest.mark.parametrize("flags, ceiling", [(("--limit", "9999"), 20), (("--all",), 200)])
+def test_request_budget_stops_with_a_cursor(run, flags, ceiling):
+    serve_pages(run, 300)
+    code, response = run("search", "--city", "Brasov", *flags, "--json")
+    data = response["data"]
+    assert code == 0 and len(run.calls) == ceiling  # robots.txt plus ceiling - 1 pages
+    assert data["truncated"] and data["max_requests"] == ceiling and data["pages"] == ceiling - 1
+    assert data["next_cursor"] == f"{ceiling}:0"
+    run.calls.clear()
+    _, resumed = run("search", "--city", "Brasov", "--cursor", data["next_cursor"], "--limit", "1", "--json")
+    assert [row["id"] for row in resumed["data"]["rows"]] == [f"{ceiling:032x}"]
+
+
+def test_details_spend_the_same_budget(run):
+    serve_pages(run, 300)
+    _, response = run("search", "--city", "Brasov", "--limit", "9999", "--details", "--json")
+    data = response["data"]
+    assert len(run.calls) == 20  # robots.txt, then pages and details alternating
+    assert len(data["rows"]) == data["detail_pages"] == 9 and data["next_cursor"] == "10:0"
+    _, resumed = run("search", "--city", "Brasov", "--cursor", "10:0", "--limit", "1", "--json")
+    assert [row["id"] for row in resumed["data"]["rows"]] == [f"{10:032x}"]
+
+
+def test_filters_read_the_card_and_details_only_when_asked(run):
+    html = cli.fixture("search")["body"].replace(',"floorSize":{"value":"50.5","unitText":"MTK"}', "").replace("1 485 EUR/m<sup>2</sup> | 50 m<sup>2</sup>", "")
+    run.replies[SEARCH] = (200, {}, html.split('<ul class="pagination">')[0])
+    _, response = run("search", "--city", "Brasov", "--min-surface", "40", "--json")
+    assert response["data"]["rows"] == [] and response["data"]["unverified"] == 1 and run.calls == [http.ROBOTS, SEARCH]
+    _, response = run("search", "--city", "Brasov", "--min-surface", "40", "--details", "--json")
+    assert len(response["data"]["rows"]) == 1 and run.calls[-1] == DETAIL
+
+
+def test_dry_run_sends_nothing(run):
+    for args, estimate, ceiling in ((("search", "--limit", "10"), 1, 20), (("search", "--limit", "20", "--details"), 20, 20),
+                                    (("search", "--all"), 200, 200), (("snapshot",), 200, 200)):
+        data = run(*args, "--city", "Brasov", "--dry-run", "--json")[1]["data"]
+        assert (data["estimated_requests"], data["max_requests"], data["requests"]) == (estimate, ceiling, 0)
+    assert run.calls == []
+
+
+def test_truncated_snapshot_is_not_saved(run):
+    serve_pages(run, 300)
+    _, response = run("snapshot", "--city", "Brasov", "--json")
+    data = response["data"]
+    assert len(run.calls) == 200 and data["truncated"] and data["next_cursor"] and data["snapshot_id"] is None
+    assert "not saved" in data["warnings"][-1]
+    assert run("diff", "--city", "Brasov", "--json")[1]["outcome"] == "insufficient_snapshots"

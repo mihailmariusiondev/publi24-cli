@@ -32,16 +32,25 @@ publi24 history "$LISTING_ID" --format csv
 Take the URL and ID from a search result. Search defaults to apartment sales
 and at most 20 rows. Town names infer their county using the bundled Wikidata
 table. Supply `--county` for villages, communes and ambiguous town names.
-`--all` follows pagination. `--cursor` takes `next_cursor` from JSON with the
-original filters. Site ordering and counts can differ from the exported rows.
+`--all` follows pagination. Every run stops after 20 network requests (search
+pages and detail pages together), or 200 with `--all` or for `snapshot`, and
+returns `next_cursor` with `truncated`; `--cursor` takes `next_cursor` from
+JSON with the original filters. Cached pages cost nothing. `--dry-run` sends
+nothing and prints `estimated_requests` and `max_requests` (the estimate
+assumes 20 rows per page: no capture of the page size exists). Site ordering
+and counts can differ from the exported rows.
 
 Search uses the displayed price and selected currency. Standalone detail reports
-the listing's original currency. Room and surface filters can fetch detail
-pages when cards omit a value. `--details` fetches one detail page per row.
+the listing's original currency. Room and surface filters read the cards only: a row whose
+card omits the value is skipped and counted in `unverified`; add `--details`
+to read its detail page (inside the request budget). `--details` fetches one
+detail page per row.
 A vanished listing is marked `detail_status: "not_found"`.
 
 Run the same snapshot periodically to build comparisons. Snapshots save in a
-local SQLite transaction after a complete fetch. Diff and history are offline.
+local SQLite transaction after a complete fetch; one that the 200-request
+budget cuts comes back `truncated` with `snapshot_id: null` and is not saved
+(narrow the filters). Diff and history are offline.
 A missing ID was absent in the latest observed results. Repriced rows compare
 numeric prices and currencies. Snapshots from older versions may contain
 different prices because earlier parsers read structured data or misread
@@ -132,7 +141,7 @@ usage: publi24 search [-h] [--json] [--format {jsonl,csv}] [--fresh] [--soft-dri
        COUNTY] [--city CITY] [--min-price MIN_PRICE] [--max-price MAX_PRICE] [--currency
        {eur,ron}] [--rooms ROOMS] [--min-surface MIN_SURFACE] [--max-surface MAX_SURFACE]
        [--floor FLOOR] [--seller {private,agency}] [--limit LIMIT | --all] [--cursor CURSOR]
-       [--sort {newest,price-asc,price-desc}] [--details]
+       [--sort {newest,price-asc,price-desc}] [--details] [--dry-run]
 ```
 
 **`detail`** — Read one public listing by URL.
@@ -149,7 +158,7 @@ usage: publi24 snapshot [-h] [--json] [--format {jsonl,csv}] [--soft-drift | --s
        [--deal {sale,rent}] [--kind {apartments,houses,land}] [--county COUNTY] [--city CITY]
        [--min-price MIN_PRICE] [--max-price MAX_PRICE] [--currency {eur,ron}] [--rooms ROOMS]
        [--min-surface MIN_SURFACE] [--max-surface MAX_SURFACE] [--floor FLOOR] [--seller
-       {private,agency}] [--details]
+       {private,agency}] [--details] [--dry-run]
 ```
 
 **`diff`** — Compare the last two local snapshots for a search.
