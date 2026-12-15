@@ -23,8 +23,13 @@ GUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 ROUTES = {  # method -> allowed own-account paths
     "GET": (r"/(?:pagini-personale|anunturi-inactive|anunturi-in-asteptare|anunturi-respinse|mesaje)",
             r"/editeaza-anuntul-" + GUID + r"\.html", r"/PlaceAd/PlaceAdFormDetails/\d+", r"/PlaceAd/LoadPictures/" + GUID,
-            r"/mapi/Statistics/PrivateStatisticsForArticle"),
-    "POST": (r"/editeaza-anuntul-" + GUID + r"\.html", r"/Inbox/SendInbox", r"/PlaceAd/ReorderPictures",
+            r"/mapi/Statistics/PrivateStatisticsForArticle", r"/MyArticles/ActivateArticles", r"/mapi/account/(?:Profile|PhoneList|Notification)",
+            r"/mapi/(?:notification/List|SearchAgents|FollowUsers/FollowedUsers|Credit/(?:CreditAmount|Transactions)|Counters/JobNotificationCounts)",
+            r"/mapi/AutomaticReposts/GetActiveAutomaticRepostsCount", r"/mapi/LoyaltyPoints/(?:UserLoyaltyPointsInfo|UserMissions)",
+            r"/mapi/Payment/(?:BillingAddresses|MyPaymentCards)", r"/mapi/Delivery/ArticlesForCurier",
+            r"/(?:MyArticles/GetMyArticlesCount|Inbox/GetTotalMessagesCount|Notifications/GetUnreadCount)"),
+    "POST": (r"/MyArticles/(?:InactivateArticles|RemoveArticles|ToggleAutoRenew/" + GUID + r")",
+             r"/editeaza-anuntul-" + GUID + r"\.html", r"/Inbox/SendInbox", r"/PlaceAd/ReorderPictures",
              r"/mapi/MyArticles/UploadPictureMultipart"),
     "DELETE": (r"/mapi/MyArticles/DeletePicture/\d+",),
 }
@@ -32,6 +37,7 @@ LISTS = {"active": "pagini-personale", "inactive": "anunturi-inactive", "waiting
          "rejected": "anunturi-respinse"}
 API = {"x-tenant-name": "publi24", "x-source-name": "desktop", "x-api-version": "1.0", "X-Requested-With": "XMLHttpRequest"}
 AJAX = {"X-Requested-With": "XMLHttpRequest", "Origin": ORIGIN}
+API2 = {**API, "x-api-version": "2.0", "x-version": "1.0"}  # the payment and delivery pages ask for version 2
 RELOGIN = "Open publi24.ro once in the logged-in Chrome so its cookies refresh, then run publi24 auth-import."
 IMAGES = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp"}
 
@@ -420,6 +426,34 @@ def order_plan(client, ad_id, order):
                         "body": body}, "_send": ("photo order", "POST", url, body.encode(), headers)}
 
 
+DEACTIVATE_REASONS = ("S-a realizat prin Publi24", "S-a realizat prin alt portal", "Alt motiv")  # the buttons of the site's own dialog
+AD_ACTIONS = ("deactivate", "activate", "remove", "auto-renew")
+
+
+def action_plan(client, ad_id, action, reason):
+    """Status changes of an own ad, as the My Ads page sends them (captured from its script, 2026-12-15). Reads only: the ad must be on one of the lists."""
+    if on_list(client, ad_id) is None:
+        return None
+    ids = json.dumps([ad_id])
+    headers = {"Content-Type": "application/x-www-form-urlencoded; charset=UTF-8", **AJAX}
+    if action == "activate":  # the page navigates to this GET
+        url = f"{ORIGIN}/MyArticles/ActivateArticles?" + urlencode({"ArticleIds": ids})
+        return {"request": {"method": "GET", "url": url, "headers": AJAX, "body": None}, "_send": ("activation", "GET", url, None, AJAX), "_ad": ad_id, "_action": action}
+    secret = token(client)
+    if action == "auto-renew":
+        path, fields = f"/MyArticles/ToggleAutoRenew/{ad_id}", [("__RequestVerificationToken", secret)]
+    else:
+        path = "/MyArticles/" + ("InactivateArticles" if action == "deactivate" else "RemoveArticles")
+        fields = [("__RequestVerificationToken", secret), ("ArticleIds", ids)] + ([("Reason", reason)] if action == "deactivate" else [])
+    body, url = urlencode(fields), ORIGIN + path
+    return {"request": {"method": "POST", "url": url, "headers": headers, "body": redact(body, secret)},
+            "_send": (action, "POST", url, body.encode(), headers), "_ad": ad_id, "_action": action}
+
+
+def on_list(client, ad_id):
+    return next((which for which in LISTS if ad_id in {r["id"] for r in my_ads(client, which, [])["rows"]}), None)
+
+
 def preview(plan):
     return {"mode": "preview", **{k: v for k, v in plan.items() if not k.startswith("_")},
             "next_step": "Add --confirm to send; nothing was sent."}
@@ -437,8 +471,79 @@ def send(client, plan):
         want = {k: v["to"] for k, v in plan["changes"].items()}
         return {"mode": "sent", "sent": [{"step": what, "status": code, "location": reply.get("location")}],
                 "verified": all(after.get(k) == v for k, v in want.items())}
+    if plan.get("_action"):
+        if not 200 <= code < 400:
+            raise rejected(what, code)
+        found = on_list(client, plan["_ad"])  # the read-back: the lists are fetched live after the write
+        want = {"deactivate": "inactive", "remove": None}.get(plan["_action"], "active")
+        if plan["_action"] == "auto-renew":
+            return {"mode": "sent", "sent": [{"step": what, "status": code, "answer": text.strip()[:200]}], "list": found}
+        return {"mode": "sent", "sent": [{"step": what, "status": code}], "list": found,
+                "verified": found == want or (plan["_action"] == "activate" and found in ("active", "waiting"))}
     if what == "message" and text.strip().strip('"') != "sent":
         raise rejected(what, code, f"answer {text.strip()[:40]!r}")
     if not 200 <= code < 300:
         raise rejected(what, code)
     return {"mode": "sent", "sent": [{"step": what, "status": code}]}
+
+
+# ---- account pages: JSON reads behind the site's own pages (captured 2026-12-15, docs/COVERAGE.md) ------------------
+
+ONE = {  # command -> (path, headers): one object
+    "profile": ("/mapi/account/Profile", API), "phones": ("/mapi/account/PhoneList", API),
+    "notification-settings": ("/mapi/account/Notification", API), "credits": ("/mapi/Credit/CreditAmount", API),
+    "loyalty": ("/mapi/LoyaltyPoints/UserLoyaltyPointsInfo", API), "missions": ("/mapi/LoyaltyPoints/UserMissions", API),
+    "billing-addresses": ("/mapi/Payment/BillingAddresses", API2), "cards": ("/mapi/Payment/MyPaymentCards", API),
+    "courier-ads": ("/mapi/Delivery/ArticlesForCurier", API2),
+}
+PAGED = {  # command -> (path, page param, size param, rows key, total reader)
+    "notifications": ("/mapi/notification/List", "page", "pageSize", "items", {"hideRead": "false"}),
+    "saved-searches": ("/mapi/SearchAgents", "page", "pageSize", "items", {"useSingleSelect": "false"}),
+    "followed-users": ("/mapi/FollowUsers/FollowedUsers", "page", "size", "items", {}),
+    "transactions": ("/mapi/Credit/Transactions", "pag", "size", "items", {"from": "2017-04-01", "productType": ""}),
+}
+COUNTERS = (("ads", "/MyArticles/GetMyArticlesCount"), ("messages", "/Inbox/GetTotalMessagesCount"),
+            ("notifications", "/Notifications/GetUnreadCount"), ("auto_reposts", "/mapi/AutomaticReposts/GetActiveAutomaticRepostsCount"),
+            ("jobs", "/mapi/Counters/JobNotificationCounts"))
+
+
+def json_get(client, path, headers, what):
+    code, _, body = call(client, "GET", ORIGIN + path, headers=headers)
+    if code == 204:  # an empty list can come as «no content»
+        return {}
+    if code != 200:
+        raise Failure(4, f"Unexpected Publi24 response for {what} (HTTP {code})", retryable=code >= 500)
+    try:
+        return json.loads(body)
+    except ValueError:
+        raise Failure(4, f"{what}: the answer is not JSON any more", "drift") from None
+
+
+def read_one(client, name):
+    path, headers = ONE[name]
+    data = json_get(client, path, headers, name)
+    return {"rows": data if isinstance(data, list) else [data] if data else []}
+
+
+def read_paged(client, name, page_no, size):
+    path, page_key, size_key, rows_key, extra = PAGED[name]
+    query = {**extra, page_key: page_no, size_key: size}
+    if name == "transactions":
+        query["to"] = time.strftime("%Y-%m-%d", time.gmtime())
+    data = json_get(client, path + "?" + urlencode(query), API, name)
+    paging = data.get("paging") or data.get("pagingInfo") or {}
+    total = paging.get("totalCount", paging.get("totalItems"))
+    pages = paging.get("pageCount", paging.get("totalPages"))
+    rows = data.get(rows_key, [])
+    return {"rows": rows, "page": page_no, "total": len(rows) if total is None else total, "next_cursor": page_no + 1 if pages and page_no < pages else None,
+            "truncated": bool(pages and page_no < pages)}
+
+
+def counters(client):
+    out = {}
+    for key, path in COUNTERS:
+        code, _, body = call(client, "GET", ORIGIN + path, headers={**API, **AJAX})
+        if code != 200:
+            raise Failure(4, f"Unexpected Publi24 response for the {key} counter (HTTP {code})", retryable=code >= 500)
+        out[key] = json.loads(body)
+    return {"rows": [out]}

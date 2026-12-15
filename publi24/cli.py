@@ -68,8 +68,9 @@ def guid(value):
     return value
 
 
-WRITES = {"reply", "edit-ad", "photo-add", "photo-remove", "photo-order"}
-ACCOUNT = WRITES | {"auth-import", "auth-status", "my-ads", "ad", "stats", "inbox"}
+WRITES = {"reply", "edit-ad", "photo-add", "photo-remove", "photo-order", "ad-action"}
+READS = set(account.ONE) | set(account.PAGED) | {"counters"}
+ACCOUNT = WRITES | READS | {"auth-import", "auth-status", "my-ads", "ad", "stats", "inbox"}
 
 
 def pagination(value):
@@ -99,8 +100,23 @@ def parser():
         "ad": "Read one own ad's edit form values and photo list.",
         "stats": "Per-day statistics of one own ad: views, search appearances, favorites, phone reveals.",
         "inbox": "List your message conversations (inbox, sent, or one ad's).",
+        "profile": "Your account profile (name, county, city, phone, notification flags).",
+        "phones": "The phone numbers saved on your account.",
+        "notification-settings": "Your e-mail, push and newsletter notification settings.",
+        "credits": "Your credit balance.",
+        "loyalty": "Your loyalty points and activity streak.",
+        "missions": "Your loyalty missions of the day.",
+        "billing-addresses": "Your saved billing addresses.",
+        "cards": "Your saved payment cards (masked).",
+        "courier-ads": "Your ads that can be sent by courier.",
+        "notifications": "Your notification list, newest first.",
+        "saved-searches": "Your saved searches (search agents).",
+        "followed-users": "The sellers you follow.",
+        "transactions": "Your credit transaction history.",
+        "counters": "Cheap counters: active ads, new messages, unread notifications, auto-reposts, job counters.",
         "reply": "Preview or send a message in an existing conversation (needs --confirm to send).",
         "edit-ad": "Preview or apply a new price and/or description on an own ad (needs --confirm to send).",
+        "ad-action": "Preview or apply deactivate, activate, remove or auto-renew on an own ad (needs --confirm to send).",
         "photo-add": "Preview or upload one photo to an own ad (needs --confirm to send).",
         "photo-remove": "Preview or delete one photo of an own ad (needs --confirm to send).",
         "photo-order": "Preview or set the photo order of an own ad (needs --confirm to send).",
@@ -148,8 +164,16 @@ def parser():
             command.add_argument("id", help="Listing ID from search or detail.")
         if name in WRITES:
             command.add_argument("--confirm", action="store_true", help="Send the request. Without it only a preview is shown.")
-        if name in {"ad", "stats", "edit-ad", "photo-add", "photo-remove", "photo-order"}:
+        if name == "ad-action":
+            command.add_argument("--reason", choices=account.DEACTIVATE_REASONS, default=account.DEACTIVATE_REASONS[2],
+                                 help="Why a deactivation happens (the site asks; default: Alt motiv).")
+        if name in {"ad", "stats", "edit-ad", "photo-add", "photo-remove", "photo-order", "ad-action"}:
             command.add_argument("ad_id", type=guid, help="Own ad id (the `id` that my-ads prints).")
+        if name == "ad-action":
+            command.add_argument("action", choices=account.AD_ACTIONS)
+        if name in account.PAGED:
+            command.add_argument("--page", "--cursor", type=positive, default=1, help="Page number; next_cursor is the next one.")
+            command.add_argument("--limit", "--amount", "--count", "--max", type=positive, default=10, help="Rows per page (default: 10).")
         if name == "my-ads":
             command.add_argument("--list", dest="which", choices=tuple(account.LISTS), default="active", help="Which list (default: active).")
         if name == "stats":
@@ -433,6 +457,12 @@ def account_command(client, args, warnings):
         return account.import_session(client), "ok"
     if name == "auth-status":
         return account.status(client), "ok"
+    if name in account.ONE:
+        return account.read_one(client, name), "ok"
+    if name in account.PAGED:
+        return account.read_paged(client, name, args.page, args.limit), "ok"
+    if name == "counters":
+        return account.counters(client), "ok"
     if name == "my-ads":
         return account.my_ads(client, args.which, warnings), "ok"
     if name == "inbox":
@@ -447,6 +477,8 @@ def account_command(client, args, warnings):
         if args.description_file:
             text = Path(args.description_file).read_text(encoding="utf-8")
         plan = account.edit_plan(client, args.ad_id, args.price, text)
+    elif name == "ad-action":
+        plan = account.action_plan(client, args.ad_id, args.action, args.reason)
     elif name == "reply":
         plan = account.reply_plan(client, args.inbox_id, args.ad, args.title, args.text)
     elif name == "photo-add":

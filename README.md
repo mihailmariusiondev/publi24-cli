@@ -120,7 +120,7 @@ Run `publi24 COMMAND --help` for flag descriptions.
 
 ```text
 usage: publi24 [-h] [--version] [--json]
-       {search,detail,snapshot,diff,history,doctor,drift,raw,selftest,auth-import,auth-status,my-ads,ad,stats,inbox,reply,edit-ad,photo-add,photo-remove,photo-order}
+       {search,detail,snapshot,diff,history,doctor,drift,raw,selftest,auth-import,auth-status,my-ads,ad,stats,inbox,profile,phones,notification-settings,credits,loyalty,missions,billing-addresses,cards,courier-ads,notifications,saved-searches,followed-users,transactions,counters,reply,edit-ad,ad-action,photo-add,photo-remove,photo-order}
        ...
 ```
 
@@ -228,6 +228,90 @@ usage: publi24 stats [-h] [--json] [--days DAYS] ad_id
 usage: publi24 inbox [-h] [--json] [--format {jsonl,csv}] [--sent] [--unread] [--ad AD]
 ```
 
+**`profile`** — Your account profile (name, county, city, phone, notification flags).
+
+```text
+usage: publi24 profile [-h] [--json]
+```
+
+**`phones`** — The phone numbers saved on your account.
+
+```text
+usage: publi24 phones [-h] [--json]
+```
+
+**`notification-settings`** — Your e-mail, push and newsletter notification settings.
+
+```text
+usage: publi24 notification-settings [-h] [--json]
+```
+
+**`credits`** — Your credit balance.
+
+```text
+usage: publi24 credits [-h] [--json]
+```
+
+**`loyalty`** — Your loyalty points and activity streak.
+
+```text
+usage: publi24 loyalty [-h] [--json]
+```
+
+**`missions`** — Your loyalty missions of the day.
+
+```text
+usage: publi24 missions [-h] [--json]
+```
+
+**`billing-addresses`** — Your saved billing addresses.
+
+```text
+usage: publi24 billing-addresses [-h] [--json]
+```
+
+**`cards`** — Your saved payment cards (masked).
+
+```text
+usage: publi24 cards [-h] [--json]
+```
+
+**`courier-ads`** — Your ads that can be sent by courier.
+
+```text
+usage: publi24 courier-ads [-h] [--json]
+```
+
+**`notifications`** — Your notification list, newest first.
+
+```text
+usage: publi24 notifications [-h] [--json] [--page PAGE] [--limit LIMIT]
+```
+
+**`saved-searches`** — Your saved searches (search agents).
+
+```text
+usage: publi24 saved-searches [-h] [--json] [--page PAGE] [--limit LIMIT]
+```
+
+**`followed-users`** — The sellers you follow.
+
+```text
+usage: publi24 followed-users [-h] [--json] [--page PAGE] [--limit LIMIT]
+```
+
+**`transactions`** — Your credit transaction history.
+
+```text
+usage: publi24 transactions [-h] [--json] [--page PAGE] [--limit LIMIT]
+```
+
+**`counters`** — Cheap counters: active ads, new messages, unread notifications, auto-reposts, job counters.
+
+```text
+usage: publi24 counters [-h] [--json]
+```
+
 **`reply`** — Preview or send a message in an existing conversation (needs --confirm to send).
 
 ```text
@@ -239,6 +323,13 @@ usage: publi24 reply [-h] [--json] [--confirm] --ad AD --title TITLE --text TEXT
 ```text
 usage: publi24 edit-ad [-h] [--json] [--confirm] [--price PRICE] [--description DESCRIPTION |
        --description-file DESCRIPTION_FILE] ad_id
+```
+
+**`ad-action`** — Preview or apply deactivate, activate, remove or auto-renew on an own ad (needs --confirm to send).
+
+```text
+usage: publi24 ad-action [-h] [--json] [--confirm] [--reason {S-a realizat prin Publi24,S-a
+       realizat prin alt portal,Alt motiv}] ad_id {deactivate,activate,remove,auto-renew}
 ```
 
 **`photo-add`** — Preview or upload one photo to an own ad (needs --confirm to send).

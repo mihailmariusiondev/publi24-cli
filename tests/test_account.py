@@ -540,3 +540,74 @@ def test_a_confirmed_write_clears_cached_pages_so_the_read_back_is_live(acct):
     assert acct("photo-order", GUID, "--order", "12,11")[0] == 0 and acct("detail", url)[0] == 0 and len(pages()) == 1  # a preview changes nothing
     assert acct("photo-order", GUID, "--order", "12,11", "--confirm")[0] == 0
     assert acct("detail", url)[0] == 0 and len(pages()) == 2  # live again
+
+
+def test_account_page_reads_use_the_mapi_headers_and_shape_their_rows(acct):
+    acct.routes[("GET", "/mapi/account/Profile")] = (200, {}, json.dumps({"email": "o@example.invalid", "city": "Town"}))
+    acct.routes[("GET", "/mapi/Payment/BillingAddresses")] = (200, {}, "[]")
+    acct.routes[("GET", "/mapi/Credit/CreditAmount")] = (200, {}, json.dumps({"creditAmount": 3.5}))
+    for name, key in (("profile", "city"), ("credits", "creditAmount")):
+        code, out = acct(name)
+        assert code == 0 and key in out["data"]["rows"][0], name
+    assert acct.seen[-1]["headers"]["x-tenant-name"] == "publi24" and acct.seen[-1]["headers"]["x-api-version"] == "1.0"
+    code, out = acct("billing-addresses")
+    assert (code, out["outcome"]) == (0, "empty") and acct.seen[-1]["headers"]["x-api-version"] == "2.0"
+    assert sent(acct) == []
+
+
+def test_account_page_lists_page_and_say_when_more_follow(acct):
+    acct.routes[("GET", "/mapi/notification/List")] = (200, {}, json.dumps({"items": [{"id": "n1"}], "paging": {"totalCount": 9, "pageCount": 3, "page": 2}}))
+    code, out = acct("notifications", "--page", "2", "--limit", "3")
+    assert code == 0 and out["data"]["rows"] == [{"id": "n1"}] and (out["data"]["total"], out["data"]["next_cursor"], out["data"]["truncated"]) == (9, 3, True)
+    assert "page=2" in acct.seen[-1]["url"] and "pageSize=3" in acct.seen[-1]["url"] and "hideRead=false" in acct.seen[-1]["url"]
+    acct.routes[("GET", "/mapi/Credit/Transactions")] = (200, {}, json.dumps({"items": [], "pagingInfo": {"totalItems": 0, "totalPages": 1}}))
+    code, out = acct("transactions")
+    assert (code, out["outcome"], out["data"]["next_cursor"]) == (0, "empty", None)
+    assert "pag=1" in acct.seen[-1]["url"] and "from=2017-04-01" in acct.seen[-1]["url"] and "to=20" in acct.seen[-1]["url"]
+    acct.routes[("GET", "/mapi/FollowUsers/FollowedUsers")] = (204, {}, "")
+    code, out = acct("followed-users")
+    assert (code, out["outcome"], out["data"]["total"]) == (0, "empty", 0)
+    acct.routes[("GET", "/mapi/SearchAgents")] = (200, {}, "<html>moved</html>")
+    code, out = acct("saved-searches")
+    assert (code, out["error"]["code"]) == (4, "drift")
+
+
+def test_counters_read_five_cheap_endpoints(acct):
+    acct.routes[("GET", "/MyArticles/GetMyArticlesCount")] = (200, {}, '{"Active":1,"Inactive":0}')
+    acct.routes[("GET", "/Inbox/GetTotalMessagesCount")] = (200, {}, "4")
+    acct.routes[("GET", "/Notifications/GetUnreadCount")] = (200, {}, "2")
+    acct.routes[("GET", "/mapi/AutomaticReposts/GetActiveAutomaticRepostsCount")] = (200, {}, "0")
+    acct.routes[("GET", "/mapi/Counters/JobNotificationCounts")] = (200, {}, '{"myCandidates":0,"myApplications":0}')
+    code, out = acct("counters")
+    assert code == 0 and out["data"]["rows"][0] == {"ads": {"Active": 1, "Inactive": 0}, "messages": 4, "notifications": 2,
+                                                    "auto_reposts": 0, "jobs": {"myCandidates": 0, "myApplications": 0}}
+
+
+def test_ad_action_previews_the_pages_own_requests_then_reads_back(acct):
+    state = {"list": "active"}  # where the fake site currently keeps the ad
+    page = lambda which: (lambda r: (200, {}, ADS if state["list"] == which else EMPTY_ADS))
+    acct.routes[("GET", "/pagini-personale")] = lambda r: (200, {}, ADS.replace("</div></div></div>", f'</div></div></div><input name="__RequestVerificationToken" value="{TOKEN}">', 1) if state["list"] == "active" else EMPTY_ADS + f'<input name="__RequestVerificationToken" value="{TOKEN}">')
+    for which, path in (("inactive", "/anunturi-inactive"), ("waiting", "/anunturi-in-asteptare"), ("rejected", "/anunturi-respinse")):
+        acct.routes[("GET", path)] = page(which)
+    acct.routes[("POST", "/MyArticles/InactivateArticles")] = lambda r: (state.update(list="inactive") or (200, {}, ""))
+    acct.routes[("POST", "/MyArticles/RemoveArticles")] = lambda r: (state.update(list=None) or (200, {}, ""))
+    acct.routes[("GET", "/MyArticles/ActivateArticles")] = lambda r: (state.update(list="active") or (302, {"Location": "/pagini-personale"}, ""))
+    acct.routes[("POST", f"/MyArticles/ToggleAutoRenew/{GUID}")] = (200, {}, '{"success":true,"isActive":true}')
+    code, out = acct("ad-action", GUID, "deactivate", "--reason", "Alt motiv")
+    body = dict(parse_qsl(out["data"]["request"]["body"]))
+    assert code == 0 and out["data"]["mode"] == "preview" and sent(acct) == []
+    assert body == {"__RequestVerificationToken": "<antiforgery token>", "ArticleIds": json.dumps([GUID]), "Reason": "Alt motiv"}
+    code, out = acct("ad-action", GUID, "deactivate", "--confirm")
+    post = sent(acct)[0]
+    assert post["url"].endswith("/MyArticles/InactivateArticles") and dict(parse_qsl(post["data"].decode()))["__RequestVerificationToken"] == TOKEN
+    assert out["data"]["verified"] is True and out["data"]["list"] == "inactive"
+    code, out = acct("ad-action", GUID, "activate", "--confirm")
+    assert out["data"]["verified"] is True and any(r["url"].endswith("/MyArticles/ActivateArticles?ArticleIds=%5B%22" + GUID + "%22%5D") for r in acct.seen)
+    code, out = acct("ad-action", GUID, "auto-renew", "--confirm")
+    assert code == 0 and "isActive" in out["data"]["sent"][0]["answer"]
+    code, out = acct("ad-action", GUID, "remove", "--confirm")
+    assert out["data"]["verified"] is True and out["data"]["list"] is None
+    code, out = acct("ad-action", "00000000-0000-4000-8000-000000000000", "remove")
+    assert (code, out["outcome"]) == (0, "not_found")
+    code, out = acct("ad-action", GUID, "explode")
+    assert code == 2

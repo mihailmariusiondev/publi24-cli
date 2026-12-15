@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Account pages as commands (`docs/COVERAGE.md` maps every site feature): `profile`, `phones`, `notification-settings`, `credits`, `loyalty`, `missions`, `billing-addresses`, `cards`, `courier-ads`, `counters`, and the paged lists `notifications`, `saved-searches`, `followed-users`, `transactions` (`--page`, `--limit`, `next_cursor`). New write `ad-action ID deactivate|activate|remove|auto-renew` (previews unless `--confirm`, then reads the lists back).
 - A `--confirm` write (`edit-ad`, `reply`, `photo-add`, `photo-remove`, `photo-order`) clears the cached public pages, so a `detail` after it reads the live page instead of an answer cached before the write. The robots policy stays cached.
 
 - Public reads (`search`, `detail`, `snapshot`, `raw`, robots.txt) use the saved session when there is one: Cloudflare now challenges cookieless requests.
