@@ -5,8 +5,8 @@ description: "Use for any Publi24.ro task: search Romanian real-estate listings,
 
 # Publi24 CLI
 
-Check `command -v publi24`. If missing, install the CLI from its checkout
-with `python3 -m pip install .` or `uv tool install .`. Start with `publi24 doctor --json` to see paths,
+Use the installed `publi24` command (`command -v publi24`; a mise pin of this
+repo, never run from a checkout). Start with `publi24 doctor --json` to see paths,
 configuration names, cached robots policy and cooldown. The public commands need no
 account or credentials. Run `publi24 --help` for the command list and each
 command's `--help` for flags.
