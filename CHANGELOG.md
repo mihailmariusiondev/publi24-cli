@@ -1,0 +1,46 @@
+# Changelog
+
+## Unreleased
+
+- The anonymous public reads, which do not go through `cli-session`, also refuse to send outside a mise install (the saved-session reads already did).
+
+- `--fields a,b` keeps only those keys of each row on `search`, `snapshot`, `history`, `my-ads`, `inbox`, the paged account lists and the single-read account commands. A snapshot is saved with whole rows. An unknown field is a usage error that lists the real ones.
+
+- Rule 16 request budget: `search` and `snapshot` stop after 20 network requests per run (200 with `--all`, and for `snapshot`), detail pages included, and return `next_cursor` with `truncated`. Room and surface filters no longer fetch detail pages on their own: a card without the value is skipped and counted in `unverified` unless `--details` is given, which reads inside the budget. A snapshot cut by the budget is not saved (`snapshot_id` null, a warning). New `--dry-run` on both prints `estimated_requests` and `max_requests` without a request.
+
+- A mistyped command or flag is a usage envelope (exit 2) that names the bad word and puts the corrected full command in `next_step` (`Did you mean \`publi24 doctor --live\`?`), else the `--help` to run. `cli-session` pin bumped for its `hint()`.
+
+- Account pages as commands (`docs/COVERAGE.md` maps every site feature): `profile`, `phones`, `notification-settings`, `credits`, `loyalty`, `missions`, `billing-addresses`, `cards`, `courier-ads`, `counters`, and the paged lists `notifications`, `saved-searches`, `followed-users`, `transactions` (`--page`, `--limit`, `next_cursor`). New write `ad-action ID deactivate|activate|remove|auto-renew` (previews unless `--confirm`, then reads the lists back).
+- A `--confirm` write (`edit-ad`, `reply`, `photo-add`, `photo-remove`, `photo-order`) clears the cached public pages, so a `detail` after it reads the live page instead of an answer cached before the write. The robots policy stays cached.
+
+- Public reads (`search`, `detail`, `snapshot`, `raw`, robots.txt) use the saved session when there is one: the site now needs a session for them.
+- Own-account requests use `cli-session`: Chrome's cookies and headers, and the public reads' cooldown file. A logged-out read refreshes the session from Chrome once and repeats once (never a write); the swap is refused when Chrome's own-ads page lists none of the ads this CLI saw. The saved session is now `cookies.json`: run `publi24 auth-import` again.
+
+- Own-account commands: `auth-import`, `auth-status`, `my-ads`, `ad`, `stats`, `inbox`, `reply`, `edit-ad`, `photo-add`, `photo-remove`, `photo-order`. The session is the user's Chrome cookies read from the profile files (dependency `cli-session`); no browser is started. Writes preview unless `--confirm`.
+
+- A state file with an unexpected JSON shape ends in an error envelope instead of a traceback.
+
+- Parse comma-grouped amounts from public prices.
+- Require Python 3.11.5 or newer and a patched Soup Sieve.
+- Generate the command reference from CLI help and check it in CI.
+
+- Return available listing data and optional-field warnings by default. Use
+  `--strict-drift` to fail on optional warnings. Required-field failures,
+  including those in selftest, identify the command and field.
+- Check the packaged schema against separate recorded public responses.
+
+- Audited command coverage. All existing commands serve user tasks or provide a read-only escape hatch.
+
+- Check search and snapshot price bounds against the current displayed price in the selected currency.
+- Use the decoded public heading for detail titles.
+- Validate listing shapes on each read and add offline and live `selftest`.
+- `--city` alone works for Romania's 319 towns: the county comes from a bundled table (`towns.json`, from Wikidata); villages and shared names still need `--county`.
+- `search --sort newest|price-asc|price-desc` sends the site's own `orderby`/`ordered`.
+
+## 0.2.0 (2026-11-29)
+
+- Release files: MIT `LICENSE`, `SECURITY.md`, this changelog, and licence in `pyproject.toml`.
+
+## 0.1.0
+
+- Read-only client with the JSON envelope (schema 2), documented exit codes, offline `doctor`, cool-down on 403/429/challenges and an offline test suite. Earlier history is in git.
