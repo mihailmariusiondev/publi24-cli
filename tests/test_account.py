@@ -69,7 +69,7 @@ Line two &amp; more</textarea>
 <select id="PriceType" name="PriceType"><option value="">-</option><option value="negociabil">neg</option></select>
 <select id="PriceType" name="PriceType"><option value="">-</option><option value="fix">fix</option></select>
 <input type="checkbox" name="AutoRenew" value="true" /><input type="hidden" name="AutoRenew" value="false" />
-<button type="submit" id="save-article-btn"></button></form></html>"""
+<button type="submit" id="save-article-btn"></button></form></html>""".replace("\n", "\r\n")  # the live page ends its lines with CRLF
 PARTIAL = ('<select id="Prop_roomno" name="Properties[roomno]"><option value="">-</option><option value="2 camere">2</option></select>'
            '<input id="Prop_uses" name="Properties[uses]" type="hidden" value="" /><input type="checkbox" value="A" />')
 BASE_PAIRS = [("__RequestVerificationToken", TOKEN), ("Id", GUID), ("EditMode", "True"), ("Title", "Flat, 2 rooms"),
@@ -304,7 +304,23 @@ def test_an_edit_the_form_does_not_show_is_unconfirmed(acct):
     assert len(sent(acct)) == 1
 
 
-@pytest.mark.parametrize("page", [URLError("reset"), (502, {}, ""), CHALLENGE, (200, {}, "<html></html>")])
+def test_a_description_edit_the_site_stored_is_verified(acct):
+    """The live page writes CRLF after <textarea>; it was read as part of the text, so no description edit ever matched."""
+    def post(request):
+        acct.routes[("GET", f"/editeaza-anuntul-{GUID}.html")] = (200, {}, EDIT.replace("Line one\r\nLine two &amp; more", "New\r\ntext"))
+        return 302, {"Location": "/promo"}, ""
+    edit_routes(acct, post=post)
+    code, out = acct("edit-ad", GUID, "--description", "New\ntext", "--confirm")
+    assert (code, out["data"].get("verified")) == (0, True)
+    assert dict(parse_qsl(sent(acct)[0]["data"].decode()))["Description"] == "New\r\ntext"
+
+
+def test_only_the_line_break_after_the_textarea_tag_is_dropped():
+    assert dict(editform.controls(EDIT.replace("Line one", "\r\nLine one"), PARTIAL))["Description"] == "\nLine one\nLine two & more"
+
+
+@pytest.mark.parametrize("page", [URLError("reset"), (502, {}, ""), CHALLENGE, (200, {}, "<html></html>"),
+                                  (200, {}, EDIT.replace("48000.00", "4.8.0"))])
 def test_an_edit_whose_read_back_fails_never_says_it_was_not_written(acct, page):
     def post(request):
         acct.routes[("GET", f"/editeaza-anuntul-{GUID}.html")] = page
@@ -357,9 +373,35 @@ def test_reply_preview_and_confirm(acct):
     assert (code, out["error"]["code"], out["error"]["write_happened"]) == (4, "rejected", False)
 
 
+PAGE = "<!DOCTYPE html><html><body>Site in maintenance</body></html>"
+
+
+@pytest.mark.parametrize("answer, exit_code", [((200, {}, PAGE), 6), ((200, {}, ""), 6), ((302, {"Location": "/"}, ""), 6), ((408, {}, ""), 6), ((400, {}, ""), 4)])
+def test_a_reply_or_photo_is_refused_only_by_a_refusal(acct, tmp_path, answer, exit_code):
+    edit_routes(acct)
+    acct.routes[("GET", "/pagini-personale")] = (200, {}, f'<input name="__RequestVerificationToken" value="{TOKEN}">')
+    acct.routes[("POST", "/Inbox/SendInbox")] = acct.routes[("POST", "/mapi/MyArticles/UploadPictureMultipart")] = answer
+    image = tmp_path / "pic.jpg"
+    image.write_bytes(b"\xff\xd8JPEGDATA")
+    for args in (("reply", "c9", "--ad", PUBLIC, "--title", "Flat", "--text", "Hello"), ("photo-add", GUID, str(image))):
+        code, out = acct(*args, "--confirm")
+        if exit_code == 6:
+            unconfirmed(code, out, "the ad or conversation")
+        else:
+            assert (code, out["error"]["code"], out["error"]["write_happened"]) == (4, "rejected", False)
+    assert len(sent(acct)) == 2
+
+
+def test_an_edit_or_activation_answered_408_is_unconfirmed(acct):
+    edit_routes(acct, post=(408, {}, ""))
+    unconfirmed(*acct("edit-ad", GUID, "--price", "1", "--confirm"), f"publi24 ad {GUID}")
+    activation(acct, (408, {}, ""))
+    unconfirmed(*acct("ad-action", GUID, "activate", "--confirm"), "publi24 my-ads")
+
+
 def test_photo_add_preview_confirm_and_bad_file(acct, tmp_path):
     edit_routes(acct)
-    acct.routes[("POST", "/mapi/MyArticles/UploadPictureMultipart")] = (200, {}, "{}")
+    acct.routes[("POST", "/mapi/MyArticles/UploadPictureMultipart")] = (200, {}, '{"id":13,"blocked":false}')  # the fields the site's script reads
     image = tmp_path / "pic.jpg"
     image.write_bytes(b"\xff\xd8JPEGDATA")
     code, out = acct("photo-add", GUID, str(image))

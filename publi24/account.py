@@ -472,9 +472,13 @@ def send(client, plan):
     look = (f"`publi24 ad {plan['_ad']}`" if what == "edit" else "`publi24 my-ads --list active` (then inactive, waiting, rejected)" if "_action" in plan
             else "the ad or conversation")
     code, reply, text = write(client, what, method, url, body, headers, look)
+    if code == 408:
+        raise unconfirmed(what, "HTTP 408", look)
+    if code >= 400:
+        raise rejected(what, code)
     if what == "edit":
         problems = validation_errors(text) if code == 200 else []
-        if code not in (200, 302, 303) or problems:
+        if problems:
             raise rejected(what, code, "; ".join(problems)[:300])
         form = read_back(what, look, lambda: ad_form(client, plan["_ad"]))
         after = {k: v.replace("\r\n", "\n") for k, v in dict(form or []).items()}
@@ -482,18 +486,18 @@ def send(client, plan):
             raise unconfirmed(what, "the edit form does not show the new values", look)
         return {"mode": "sent", "sent": [{"step": what, "status": code, "location": reply.get("location")}], "verified": True}
     if plan.get("_action"):
-        if not 200 <= code < 400:
-            raise rejected(what, code)
         found = read_back(what, look, lambda: on_list(client, plan["_ad"]))  # the lists are fetched live after the write
         if plan["_action"] == "auto-renew":
             return {"mode": "sent", "sent": [{"step": what, "status": code, "answer": text.strip()[:200]}], "list": found}
         if found not in {"deactivate": ("inactive",), "remove": (None,)}.get(plan["_action"], ("active", "waiting")):
             raise unconfirmed(what, f"the ad is on {f'the {found} list' if found else 'no list'}", look)
         return {"mode": "sent", "sent": [{"step": what, "status": code}], "list": found, "verified": True}
-    if what == "message" and text.strip().strip('"') != "sent":
-        raise rejected(what, code, f"answer {text.strip()[:40]!r}")
-    if not 200 <= code < 300:
-        raise rejected(what, code)
+    answer = text.strip().strip('"')
+    if what == "message" and answer in ("vip", "phone confirmation", "offer too low"):  # the refusals the site's script knows
+        raise rejected(what, code, f"answer {answer!r}")
+    # the script takes only "sent" for a message; a photo call answers JSON or True, never a page or nothing
+    if not 200 <= code < 300 or (answer != "sent" if what == "message" else not answer or answer.startswith("<")):
+        raise unconfirmed(what, f"HTTP {code}, answer {answer[:40]!r}", look)
     return {"mode": "sent", "sent": [{"step": what, "status": code}]}
 
 
@@ -501,7 +505,7 @@ def read_back(what, look, read):
     """The read after a write: its failure (a block too) says nothing about the write, which the site had already accepted."""
     try:
         return read()
-    except (Failure, OSError) as exc:
+    except Exception as exc:  # a page that no longer parses too
         raise unconfirmed(what, f"reading it back failed ({exc})", look) from exc
 
 

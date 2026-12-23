@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Fix the description read from the edit form: the CRLF after `<textarea>` was taken as text, so no description edit was ever `verified` and a price-only edit sent an extra empty first line. A read-back that no longer parses is unconfirmed (exit 6). For every write, only a 4xx other than 408 or a refusal the site's script knows is `rejected`; a page, an empty answer or a redirect to `reply` and the photo commands is unconfirmed.
+
 - Fix `edit-ad` and `ad-action`: a read-back that failed after the site took the change said `write_happened: false, retryable: true`, and a change the read-back did not show was `ok`. Both exit 6 now with `write_happened: "unknown"` and the read that settles it, as does any write with a lost answer (it was exit 4 and `true`). `ad-action activate`, which the site sends as a GET, is never repeated with newer cookies.
 
 - The anonymous public reads, which do not go through `cli-session`, also refuse to send outside a mise install (the saved-session reads already did).

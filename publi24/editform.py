@@ -51,7 +51,7 @@ def controls(page, partial):
             continue
         value = values.get(ident) if first and ident else None
         if element.name == "textarea":
-            pairs.append((name, value if value is not None else (element.string or "").lstrip("\n")))
+            pairs.append((name, value if value is not None else (element.string or "").replace("\r\n", "\n").removeprefix("\n")))  # HTML drops one line break after the tag
         elif element.name == "select":
             options = element.find_all("option")
             chosen = ([o for o in options if o.get("value", o.get_text()) == value] if value is not None
