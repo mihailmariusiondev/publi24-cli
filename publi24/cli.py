@@ -25,12 +25,13 @@ from .schema import validate
 
 EXIT = {0: "OK, empty or not found", 1: "Local failure", 2: "Invalid usage",
         3: "Upstream requires authentication", 4: "Upstream unavailable or unverified",
-        5: "Blocked, cooling down or robots denied"}
+        5: "Blocked, cooling down or robots denied", 6: "Write sent, outcome unconfirmed"}
 NEXT = {1: "Check local paths and configuration with publi24 doctor.",
         2: "Run publi24 --help or publi24 COMMAND --help.",
         3: "Use a public listing or search URL.",
         4: "Check Publi24 availability before retrying the read.",
-        5: "Stop. Check publi24 doctor for robots policy and cooldown."}
+        5: "Stop. Check publi24 doctor for robots policy and cooldown.",
+        6: "Read the ad or conversation back before sending again."}
 FIXTURES = files("publi24").joinpath("fixtures")
 # Romania's 319 towns (municipii and orase) -> county slug, from Wikidata; null = a name two towns share
 TOWNS = json.loads(files("publi24").joinpath("towns.json").read_text())
@@ -663,7 +664,7 @@ def main(argv=None, *, min_interval=0, history_path=None, client_type=Client):
         print(json.dumps({"schema_version": 2, "ok": error is None, "outcome": outcome,
                           "exit_code": exit_code, "data": data, "error": error}, ensure_ascii=False))
     elif error:
-        print(error["message"], file=sys.stderr)
+        print(error["message"] + (f". {error['next_step']}" if exit_code == 6 else ""), file=sys.stderr)
     elif args.command == "raw":
         print(data["body"])
     else:

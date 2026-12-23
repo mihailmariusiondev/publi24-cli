@@ -34,7 +34,7 @@ class Failure(Exception):
     def __init__(self, exit_code, message, kind=None, retryable=False):
         super().__init__(message)
         self.exit_code = exit_code
-        self.kind = kind or {1: "local_error", 2: "usage", 3: "auth", 4: "upstream", 5: "blocked"}[exit_code]
+        self.kind = kind or {1: "local_error", 2: "usage", 3: "auth", 4: "upstream", 5: "blocked", 6: "upstream"}[exit_code]
         self.retryable = retryable
         self.write_happened = False
         self.next_step = None

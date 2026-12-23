@@ -36,6 +36,8 @@ ADS = f"""<div class="article-list"><div class="article-item article-item-myads"
 <p><span class="autorenew-state-{GUID}">Autoprelungire inactivă</span></p></div>
 <a href="/editeaza-anuntul-{GUID}.html" class="btn-article btn-article-edit">Editează</a></div></div></div>"""
 EMPTY_ADS = '<div class="empty"><p class="empty-ads-list-text">Momentan nu ai niciun anunț inactiv.</p></div>'
+CHALLENGE = (403, {"cf-mitigated": "challenge"}, "<title>Just a moment...</title>")
+LOGGED_OUT = (302, {"Location": "/Account/LogOn?ReturnUrl=%2Fpagini-personale"}, "")
 INBOX_EMPTY = '<div class="messages radius"><div class="empty"><p>Momentan nu aveti nici un mesaj!</p></div></div>'
 INBOX_ROW = ('<div class="messages"><table class="msglist"><tbody><tr class="unread"><td><input type="checkbox" data-id="c9"></td>'
              '<td><a href="/mesaje/c9"> Buyer </a></td><td>Is it free?</td></tr></tbody></table></div>')
@@ -146,6 +148,14 @@ def edit_routes(acct, post=(302, {"Location": "/promo"}, "")):
     acct.routes[("GET", "/PlaceAd/PlaceAdFormDetails/339")] = (200, {}, PARTIAL)
     acct.routes[("GET", f"/PlaceAd/LoadPictures/{GUID}")] = (200, {}, json.dumps(PHOTOS))
     acct.routes[("POST", f"/editeaza-anuntul-{GUID}.html")] = post
+
+
+def applied(acct, price="47999"):
+    """The edit POST of a site that stores the new price."""
+    def post(request):
+        acct.routes[("GET", f"/editeaza-anuntul-{GUID}.html")] = (200, {}, EDIT.replace("48000", price))
+        return 302, {"Location": "/promo"}, ""
+    return post
 
 
 def test_import_copies_only_publi24_cookies_and_the_chrome_version(tmp_path, monkeypatch, acct):
@@ -272,13 +282,37 @@ def test_edit_preview_is_the_exact_post_and_sends_nothing(acct):
 
 
 def test_edit_confirm_posts_the_preview_body_and_reads_back(acct):
-    edit_routes(acct)
+    edit_routes(acct, post=applied(acct))
     code, out = acct("edit-ad", GUID, "--price", "47999", "--confirm")
     post = sent(acct)[0]
     assert code == 0 and post["method"] == "POST" and post["url"] == f"{ORIGIN}/editeaza-anuntul-{GUID}.html"
     assert post["data"].decode() == editform.encode(editform.change(BASE_PAIRS, "47999"))
     assert post["headers"]["content-type"] == "application/x-www-form-urlencoded"
-    assert out["data"]["verified"] is False  # the fake page still shows the old price
+    assert out["data"]["verified"] is True
+
+
+def unconfirmed(code, out, check):
+    error = out["error"]
+    assert (code, out["exit_code"], out["ok"], error["write_happened"], error["retryable"]) == (6, 6, False, "unknown", False), out
+    assert "Not confirmed" in error["next_step"] and check in error["next_step"]
+
+
+def test_an_edit_the_form_does_not_show_is_unconfirmed(acct):
+    edit_routes(acct)  # the page still shows the old price after the POST
+    code, out = acct("edit-ad", GUID, "--price", "47999", "--confirm")
+    unconfirmed(code, out, f"publi24 ad {GUID}")
+    assert len(sent(acct)) == 1
+
+
+@pytest.mark.parametrize("page", [URLError("reset"), (502, {}, ""), CHALLENGE, (200, {}, "<html></html>")])
+def test_an_edit_whose_read_back_fails_never_says_it_was_not_written(acct, page):
+    def post(request):
+        acct.routes[("GET", f"/editeaza-anuntul-{GUID}.html")] = page
+        return 302, {"Location": "/promo"}, ""
+    edit_routes(acct, post=post)
+    code, out = acct("edit-ad", GUID, "--price", "47999", "--confirm")
+    unconfirmed(code, out, f"publi24 ad {GUID}")
+    assert len(sent(acct)) == 1
 
 
 def test_edit_refused_or_lost_answer(acct):
@@ -288,8 +322,7 @@ def test_edit_refused_or_lost_answer(acct):
     assert "Titlul este obligatoriu" in out["error"]["message"]
     edit_routes(acct, post=URLError("reset"))
     code, out = acct("edit-ad", GUID, "--price", "1", "--confirm")
-    assert (code, out["error"]["write_happened"], out["error"]["retryable"]) == (4, True, False)
-    assert "read it back" in out["error"]["next_step"]
+    unconfirmed(code, out, f"publi24 ad {GUID}")
 
 
 def test_edit_needs_a_change_and_an_ad(acct):
@@ -392,8 +425,6 @@ def test_robots_deny_stops_an_account_route(acct):
 
 # ---- session renewal, cooldown, headers ------------------------------------------------------------------
 
-CHALLENGE = (403, {"cf-mitigated": "challenge"}, "<title>Just a moment...</title>")
-LOGGED_OUT = (302, {"Location": "/Account/LogOn?ReturnUrl=%2Fpagini-personale"}, "")
 
 
 def by_cookie(cookie, good, bad):
@@ -611,3 +642,35 @@ def test_ad_action_previews_the_pages_own_requests_then_reads_back(acct):
     assert (code, out["outcome"]) == (0, "not_found")
     code, out = acct("ad-action", GUID, "explode")
     assert code == 2
+
+
+def activation(acct, answer, after=None):
+    """An inactive ad, and `answer` to its activation GET; `after` replaces every own-ads page once it was sent. Returns the activation requests seen."""
+    lists = {"/pagini-personale": EMPTY_ADS, "/anunturi-inactive": ADS, "/anunturi-in-asteptare": EMPTY_ADS, "/anunturi-respinse": EMPTY_ADS}
+    acct.routes.update({("GET", path): (200, {}, html) for path, html in lists.items()})
+
+    def activate(request):
+        if after:
+            acct.routes.update({("GET", path): after for path in lists})
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+    acct.routes[("GET", "/MyArticles/ActivateArticles")] = activate
+    return lambda: [r for r in acct.seen if "/ActivateArticles" in r["url"]]
+
+
+@pytest.mark.parametrize("answer, exit_code", [((403, {}, ""), 5), (CHALLENGE, 5), (LOGGED_OUT, 3)])
+def test_an_activation_is_a_write_and_is_never_repeated_with_newer_cookies(acct, answer, exit_code):
+    tries = activation(acct, answer)
+    acct.routes[("GET", "/pagini-personale")] = (200, {}, ADS)  # Chrome's newer cookies belong to the same account, so a read would take them
+    acct.chrome[:] = [entry("cf_clearance", "new"), entry(".ASPXAUTH", "newer-login", "www.publi24.ro")]
+    assert acct("ad-action", GUID, "activate", "--confirm")[0] == exit_code and len(tries()) == 1
+
+
+@pytest.mark.parametrize("answer, after", [(URLError("reset"), None), ((502, {}, ""), None), ((302, {"Location": "/pagini-personale"}, ""), None),
+                                           ((302, {"Location": "/pagini-personale"}, ""), URLError("reset")), ((302, {"Location": "/pagini-personale"}, ""), CHALLENGE)])
+def test_an_activation_without_proof_is_unconfirmed(acct, answer, after):
+    tries = activation(acct, answer, after)
+    code, out = acct("ad-action", GUID, "activate", "--confirm")
+    unconfirmed(code, out, "publi24 my-ads")
+    assert len(tries()) == 1

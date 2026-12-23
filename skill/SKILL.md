@@ -49,7 +49,7 @@ inactive|waiting|rejected`); its `id` goes to `ad`, `stats --days N`, `edit-ad`
 and the `photo-*` commands, its `public_id` to `inbox --ad` and `reply --ad`.
 Account pages read as `profile`, `counters`, `notifications`, `saved-searches`, `followed-users`, `credits`, `transactions`, `loyalty`, `missions`, `billing-addresses`, `cards`, `phones`, `notification-settings`, `courier-ads` (`docs/COVERAGE.md` lists every site page and what has no command). `ad-action ID deactivate|activate|remove|auto-renew` changes an ad's status. Every write prints the exact request and sends only with `--confirm`: show the
 preview to the user first. `edit-ad` takes `--price` and `--description` or
-`--description-file`; with `--confirm` it reads the form back (`verified`).
+`--description-file`; with `--confirm` it reads the form back (`verified`; exit 6 when it cannot be confirmed).
 Exit 5 on an account command is a block: stop, open publi24.ro once in that
 Chrome so its cookies refresh; the CLI re-reads them itself after the cooldown.
 Exit 3 means the login ended or Chrome holds another account: log in again in
@@ -58,6 +58,6 @@ that Chrome (`auth-import` switches accounts on purpose). Not implemented: readi
 ## Traps
 
 - Pipes: `set -o pipefail` first, or the exit code you see is the pipe's, not the CLI's. Never `| head -c N` on JSON (it cuts the envelope mid-object): use `--json | jq '...'` or the limit flag (`--limit N`).
-- Exit codes: 0 ok or preview, 1 local failure, 2 usage (fix the arguments), 3 not logged in or session expired, 4 upstream failed or response drift (`write_unverified`: a write may have landed, read it back, never resend), 5 blocked or cool-down (stop and report, never loop). Read `ok`, `outcome`, `exit_code` and the `next_step` hint of the JSON envelope, not the message text.
+- Exit codes: 0 ok or preview, 1 local failure, 2 usage (fix the arguments), 3 not logged in or session expired, 4 upstream failed or response drift, 5 blocked or cool-down (stop and report, never loop), 6 write sent but not confirmed (`write_happened: "unknown"`: run the check in `next_step`, never resend first). Read `ok`, `outcome`, `exit_code` and the `next_step` hint of the JSON envelope, not the message text.
 - Search: `publi24 search --city Brașov --deal rent --kind apartments --max-price 500 --json`. olx, storia and imobiliare accept the same `--city`, `--deal`, `--kind apartments|houses|land`, `--limit` and `--max-price`; there add `--currency EUR`, because only publi24 defaults to it. For any other flag run that CLI's `search --help`.
 - Own ads: `publi24 my-ads --json`, `publi24 ad AD_ID --json` (it holds the photo list; there is no `photo-list`). Read a write back with `publi24 detail URL --fresh --json` (`--fresh` skips the cache). Writes preview until `--confirm`.

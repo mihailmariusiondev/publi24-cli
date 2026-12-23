@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Fix `edit-ad` and `ad-action`: a read-back that failed after the site took the change said `write_happened: false, retryable: true`, and a change the read-back did not show was `ok`. Both exit 6 now with `write_happened: "unknown"` and the read that settles it, as does any write with a lost answer (it was exit 4 and `true`). `ad-action activate`, which the site sends as a GET, is never repeated with newer cookies.
+
 - The anonymous public reads, which do not go through `cli-session`, also refuse to send outside a mise install (the saved-session reads already did).
 
 - `--fields a,b` keeps only those keys of each row on `search`, `snapshot`, `history`, `my-ads`, `inbox`, the paged account lists and the single-read account commands. A snapshot is saved with whole rows. An unknown field is a usage error that lists the real ones.

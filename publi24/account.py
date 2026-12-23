@@ -172,20 +172,21 @@ def stopped(site, stop):
     return login_failure("Publi24 ended the session.", RELOGIN)
 
 
-def call(client, method, url, data=None, headers=None):
+def call(client, method, url, data=None, headers=None, idempotent=None):
     """One own-account request. Returns (status, lower-cased headers, text). A login redirect that Chrome's cookies do not fix ends in exit 3."""
     route(method, url)
     if not read_jar(files()[0]):
         raise login_failure("No saved Publi24 session.", "Run publi24 auth-import.")
-    reply = client.account(url, lambda: send_saved(client, method, url, data, headers))
+    reply = client.account(url, lambda: send_saved(client, method, url, data, headers, idempotent))
     return reply.status, reply.headers, reply.body.decode("utf-8-sig", errors="replace")
 
 
-def send_saved(client, method, url, data=None, headers=None):
-    """One request with the saved session, inside the caller's gate. Public reads use it too once a session is saved."""
+def send_saved(client, method, url, data=None, headers=None, idempotent=None):
+    """One request with the saved session, inside the caller's gate. Public reads use it too once a session is saved.
+    `idempotent=False` marks a write sent as a GET (activation): cli-session would repeat it with newer cookies."""
     site = session(client)
     try:
-        reply = site.request(method, url, headers_for(headers), data)
+        reply = site.request(method, url, headers_for(headers), data, idempotent=idempotent)
     except (Blocked, LoggedOut) as stop:
         raise stopped(site, stop) from None
     except OSError as exc:
@@ -335,14 +336,20 @@ def redact(body, secret):
     return body.replace(quote_plus(secret), "<antiforgery token>")
 
 
-def write(client, what, method, url, body, headers):
+def unconfirmed(what, why, look):
+    exc = Failure(6, f"The {what} was sent but is not confirmed: {why}")
+    exc.write_happened = "unknown"
+    exc.next_step = f"Not confirmed: check {look} before repeating the {what}, which may have been applied."
+    return exc
+
+
+def write(client, what, method, url, body, headers, look):
     """The one place that changes the account. A failure after the request may have left says so, so nobody retries blindly."""
     try:
-        return call(client, method, url, body, headers)
+        return call(client, method, url, body, headers, idempotent=False)
     except Failure as exc:
         if exc.exit_code == 4:
-            exc.write_happened, exc.retryable = True, False
-            exc.next_step = f"The {what} may have been applied: read it back before sending again."
+            raise unconfirmed(what, exc, look) from exc
         raise
     finally:
         client.forget()  # the read-back must be live, never a page cached before the write
@@ -460,31 +467,42 @@ def preview(plan):
 
 
 def send(client, plan):
-    """Send a previewed plan for real (--confirm). The answer must be a success the site's own page would accept."""
+    """Send a previewed plan for real (--confirm). The answer must be a success the site's own page would accept, and what is read back must show it."""
     what, method, url, body, headers = plan["_send"]
-    code, reply, text = write(client, what, method, url, body, headers)
+    look = (f"`publi24 ad {plan['_ad']}`" if what == "edit" else "`publi24 my-ads --list active` (then inactive, waiting, rejected)" if "_action" in plan
+            else "the ad or conversation")
+    code, reply, text = write(client, what, method, url, body, headers, look)
     if what == "edit":
         problems = validation_errors(text) if code == 200 else []
         if code not in (200, 302, 303) or problems:
             raise rejected(what, code, "; ".join(problems)[:300])
-        after = {k: v.replace("\r\n", "\n") for k, v in dict(ad_form(client, plan["_ad"]) or []).items()}
-        want = {k: v["to"] for k, v in plan["changes"].items()}
-        return {"mode": "sent", "sent": [{"step": what, "status": code, "location": reply.get("location")}],
-                "verified": all(after.get(k) == v for k, v in want.items())}
+        form = read_back(what, look, lambda: ad_form(client, plan["_ad"]))
+        after = {k: v.replace("\r\n", "\n") for k, v in dict(form or []).items()}
+        if any(after.get(k) != v["to"] for k, v in plan["changes"].items()):
+            raise unconfirmed(what, "the edit form does not show the new values", look)
+        return {"mode": "sent", "sent": [{"step": what, "status": code, "location": reply.get("location")}], "verified": True}
     if plan.get("_action"):
         if not 200 <= code < 400:
             raise rejected(what, code)
-        found = on_list(client, plan["_ad"])  # the read-back: the lists are fetched live after the write
-        want = {"deactivate": "inactive", "remove": None}.get(plan["_action"], "active")
+        found = read_back(what, look, lambda: on_list(client, plan["_ad"]))  # the lists are fetched live after the write
         if plan["_action"] == "auto-renew":
             return {"mode": "sent", "sent": [{"step": what, "status": code, "answer": text.strip()[:200]}], "list": found}
-        return {"mode": "sent", "sent": [{"step": what, "status": code}], "list": found,
-                "verified": found == want or (plan["_action"] == "activate" and found in ("active", "waiting"))}
+        if found not in {"deactivate": ("inactive",), "remove": (None,)}.get(plan["_action"], ("active", "waiting")):
+            raise unconfirmed(what, f"the ad is on {f'the {found} list' if found else 'no list'}", look)
+        return {"mode": "sent", "sent": [{"step": what, "status": code}], "list": found, "verified": True}
     if what == "message" and text.strip().strip('"') != "sent":
         raise rejected(what, code, f"answer {text.strip()[:40]!r}")
     if not 200 <= code < 300:
         raise rejected(what, code)
     return {"mode": "sent", "sent": [{"step": what, "status": code}]}
+
+
+def read_back(what, look, read):
+    """The read after a write: its failure (a block too) says nothing about the write, which the site had already accepted."""
+    try:
+        return read()
+    except (Failure, OSError) as exc:
+        raise unconfirmed(what, f"reading it back failed ({exc})", look) from exc
 
 
 # ---- account pages: JSON reads behind the site's own pages (captured 2026-12-15, docs/COVERAGE.md) ------------------
