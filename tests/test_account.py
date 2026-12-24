@@ -2,6 +2,7 @@
 from http.cookiejar import Cookie, CookieJar
 import json
 import os
+import signal
 import sys
 import time
 import types
@@ -567,6 +568,39 @@ def test_a_cooldown_that_starts_before_the_write_sent_nothing(acct, tmp_path, mo
     assert (code, out["error"]["write_happened"]) == (exit_code, False) and sent(acct) == []
 
 
+@pytest.mark.parametrize("stop", ["cache", "cooldown", "bug", "interrupt", "sigterm"])
+def test_whatever_stops_the_command_once_the_write_left_is_unconfirmed(acct, monkeypatch, stop):
+    def full(*_):
+        raise OSError(28, "No space left on device")
+
+    def post(request):
+        if stop == "sigterm":
+            os.kill(os.getpid(), signal.SIGTERM)
+        if stop in ("bug", "interrupt"):
+            raise ZeroDivisionError if stop == "bug" else KeyboardInterrupt
+        monkeypatch.setattr(http.Client, "forget", full) if stop == "cache" else monkeypatch.setattr(cli_session.pacing.Pacer, "halt", full)
+        return (503, {}, "") if stop == "cooldown" else (302, {"Location": "/promo"}, "")
+    edit_routes(acct, post=post)
+    old = signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(RuntimeError("nobody turned SIGTERM into an envelope")))
+    try:
+        unconfirmed(*acct("edit-ad", GUID, "--price", "1", "--confirm"), f"publi24 ad {GUID}")
+        assert len(sent(acct)) == 1
+        if stop in ("bug", "interrupt", "sigterm"):  # the same stop in a read wrote nothing
+            acct.routes[("GET", "/mesaje")] = post
+            code, out = acct("inbox")
+            assert (code, out["error"]["code"], out["error"]["write_happened"]) == (1, "local_error", False)
+    finally:
+        signal.signal(signal.SIGTERM, old)
+
+
+@pytest.mark.parametrize("answer, exit_code", [((200, {}, '{"success": true}'), 0), ((200, {}, "<html>maintenance</html>"), 6), ((302, {"Location": "/"}, ""), 6)])
+def test_auto_renew_is_done_only_when_the_site_says_so(acct, answer, exit_code):
+    page = ADS + f'<input name="__RequestVerificationToken" value="{TOKEN}">'
+    acct.routes[("GET", "/pagini-personale")] = (200, {}, page)
+    acct.routes[("POST", f"/MyArticles/ToggleAutoRenew/{GUID}")] = answer
+    assert acct("ad-action", GUID, "auto-renew", "--confirm")[0] == exit_code
+
+
 def test_every_list_says_whether_it_was_cut(acct):
     acct.routes[("GET", "/pagini-personale")] = (200, {}, ADS)
     acct.routes[("GET", "/mesaje")] = (200, {}, INBOX_EMPTY)
@@ -575,8 +609,10 @@ def test_every_list_says_whether_it_was_cut(acct):
         data = acct(name)[1]["data"]
         assert data["truncated"] is False and data["next_cursor"] is None, name
     acct.routes[("GET", "/pagini-personale")] = (200, {}, ADS + '<ul class="pagination"><li class="current"><a>1</a></li><li class="arrow"><a href="?pag=2">2</a></li></ul>')
-    data = acct("my-ads")[1]["data"]
-    assert data["truncated"] is True and data["next_cursor"] is None
+    acct.routes[("GET", "/mesaje")] = (200, {}, INBOX_ROW + '<ul class="pagination"><li class="arrow"><a href="?pag=2">2</a></li></ul>')
+    for name in ("my-ads", "inbox"):
+        data = acct(name)[1]["data"]
+        assert data["truncated"] is True and data["next_cursor"] is None, name
 
 
 @pytest.mark.parametrize("answer, code", [(LOGGED_OUT, 3), (CHALLENGE, 5)])

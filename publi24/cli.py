@@ -10,9 +10,11 @@ import json
 import math
 from pathlib import Path
 import re
+import signal
 import sqlite3
 import sys
 from tempfile import TemporaryDirectory
+import traceback
 from urllib.parse import parse_qs, urlencode
 
 from cli_session.cli import hint
@@ -556,6 +558,7 @@ def export(rows, output_format, stream):
 
 
 def main(argv=None, *, min_interval=0, history_path=None, client_type=Client):
+    signal.signal(signal.SIGTERM, signal.default_int_handler)  # a stopped write still gets its envelope
     argv = list(sys.argv[1:] if argv is None else argv)
     json_requested = "--json" in argv
     client = None
@@ -640,9 +643,13 @@ def main(argv=None, *, min_interval=0, history_path=None, client_type=Client):
             data["warnings"] = warnings
         if outcome == "ok" and "rows" in data and not data["rows"]:
             outcome = "empty"
-    except (Failure, OSError, sqlite3.Error, ValueError, OverflowError) as exc:
+    except (Exception, KeyboardInterrupt) as exc:
         if not isinstance(exc, Failure):
-            exc = Failure(1, "Local configuration, storage or output failed")
+            why = ("Interrupted" if isinstance(exc, KeyboardInterrupt) else "Local configuration, storage or output failed"
+                   if isinstance(exc, (OSError, sqlite3.Error, ValueError, OverflowError)) else f"Unexpected error ({type(exc).__name__})")
+            if why.startswith("Unexpected"):
+                traceback.print_exc()
+            exc = account.unconfirmed(client.wrote[0], why, client.wrote[1]) if client and client.wrote else Failure(1, why)
         exit_code, outcome = exc.exit_code, "unconfirmed" if exc.exit_code == 6 else exc.kind
         message, next_step = str(exc), NEXT[exit_code]
         if outcome == "drift":

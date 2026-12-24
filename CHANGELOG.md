@@ -3,7 +3,8 @@
 ## Unreleased
 
 - A confirmed write the site answers with 403, 429 or a challenge exits 6 (`write_happened: "unknown"`, `outcome: "unconfirmed"`, cooldown started), no longer 5 with `write_happened: false`: the change may have been applied. A cooldown or a 5xx backoff that was already running sent nothing and says so (exit 5 or 4, `write_happened: false`). `next_step` names the read to run after the cooldown, also for `reply` and the photo commands.
-- Every `rows` list has `truncated` and `next_cursor`; `my-ads` says `truncated` when the site shows a next page, which it does not read.
+- Once a confirmed write left, whatever stops the command is exit 6: a full disk, a bug, Ctrl+C, SIGTERM. The last two print the JSON envelope too (exit 1 when nothing was written). `auto-renew` is done only when the site answers `success`.
+- Every `rows` list has `truncated` and `next_cursor`; `my-ads` and `inbox` say `truncated` when the site shows a next page, which they do not read.
 - A public page cut half-way is a connection failure (exit 4, retryable), no longer a traceback.
 - `cli-session` pin moved: a usage error suggests a word only when it is one slip away; an expired Chrome login counts as no login.
 

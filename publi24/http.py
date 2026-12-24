@@ -32,8 +32,6 @@ BUNDLE_PATH = r"/bundles/(?:searchfilters_js|searchjsnorefresh|detailadjs)"
 
 
 class Failure(Exception):
-    sent = True  # False: a running backoff refused the request before it left
-
     def __init__(self, exit_code, message, kind=None, retryable=False):
         super().__init__(message)
         self.exit_code = exit_code
@@ -192,6 +190,7 @@ class Client:
         self.min_interval = min_interval
         self.requests = self.cache_hits = 0
         self.policy = None
+        self.wrote = None  # (what, where to read it back) once a write left; whatever fails after that is unconfirmed
 
     def cached(self, url):
         key = hashlib.sha256(url.encode()).hexdigest()
@@ -220,9 +219,7 @@ class Client:
             clock = read_json(self.clock) or {}
             if clock.get("until", 0) > time.time():
                 if clock.get("reason", "").startswith("HTTP 5"):
-                    failure = Failure(4, "Site backoff until " + stamp(clock["until"]), retryable=True)
-                    failure.sent = False
-                    raise failure
+                    raise Failure(4, "Site backoff until " + stamp(clock["until"]), retryable=True)
                 raise Failure(5, "Site cooldown until " + stamp(clock["until"]))
             yield clock
 

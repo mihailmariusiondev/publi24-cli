@@ -172,21 +172,28 @@ def stopped(site, stop):
     return login_failure("Publi24 ended the session.", RELOGIN)
 
 
-def call(client, method, url, data=None, headers=None, idempotent=None):
+def call(client, method, url, data=None, headers=None, write=None):
     """One own-account request. Returns (status, lower-cased headers, text). A login redirect that Chrome's cookies do not fix ends in exit 3."""
     route(method, url)
     if not read_jar(files()[0]):
         raise login_failure("No saved Publi24 session.", "Run publi24 auth-import.")
-    reply = client.account(url, lambda: send_saved(client, method, url, data, headers, idempotent))
+    reply = client.account(url, lambda: send_saved(client, method, url, data, headers, write))
     return reply.status, reply.headers, reply.body.decode("utf-8-sig", errors="replace")
 
 
-def send_saved(client, method, url, data=None, headers=None, idempotent=None):
+def send_saved(client, method, url, data=None, headers=None, write=None):
     """One request with the saved session, inside the caller's gate. Public reads use it too once a session is saved.
-    `idempotent=False` marks a write sent as a GET (activation): cli-session would repeat it with newer cookies."""
+    `write` is (what, where to read it back) of a write, a GET one (activation) included: never repeated, and kept in client.wrote once it leaves."""
     site = session(client)
+    if write:
+        send = site.send
+
+        def leaving(*args):
+            client.wrote = write
+            return send(*args)
+        site.send = leaving
     try:
-        reply = site.request(method, url, headers_for(headers), data, idempotent=idempotent)
+        reply = site.request(method, url, headers_for(headers), data, idempotent=False if write else None)
     except (Blocked, LoggedOut) as stop:
         failure = stopped(site, stop)
         failure.write_happened = stop.write_happened  # "unknown" for a write answered 403, 429 or with a challenge; a running cooldown sent nothing
@@ -242,14 +249,18 @@ def ads_page(html, warnings):
     return rows
 
 
+def next_page(soup):
+    """shortcut: own-account lists read the first page only, and their pager was never observed (assumed the search page's); follow it once an account shows one."""
+    return bool(soup.select_one("ul.pagination li.arrow a[href]"))
+
+
 def my_ads(client, which, warnings):
     html = page(client, "/" + LISTS[which])
     if html is None:
         raise Failure(4, "Publi24 returned no ads page")
     rows = ads_page(html, warnings)
     save_jar(files()[1], sorted(known_ads() | {row["id"] for row in rows}))  # the ad ids are what tells this account from another
-    # shortcut: the first page only, and its pager was never observed (assumed the search page's); follow it once an account shows one
-    return {"list": which, "rows": rows, "truncated": bool(BeautifulSoup(html, "html.parser").select_one("ul.pagination li.arrow a[href]"))}
+    return {"list": which, "rows": rows, "truncated": next_page(BeautifulSoup(html, "html.parser"))}
 
 
 def stats(client, ad, days):
@@ -286,7 +297,7 @@ def inbox(client, sent, unread, ad):
             for r in soup.select("table.msglist tbody tr")]
     if not rows and not soup.select_one(".messages .empty"):
         raise Failure(4, "inbox: neither conversation rows nor the empty-inbox notice found", "drift")
-    return {"box": "sent" if sent else "inbox", "unread_only": unread, "rows": rows}
+    return {"box": "sent" if sent else "inbox", "unread_only": unread, "rows": rows, "truncated": next_page(soup)}
 
 
 def ad_form(client, ad):
@@ -349,9 +360,9 @@ def unconfirmed(what, why, look):
 def write(client, what, method, url, body, headers, look):
     """The one place that changes the account. A failure after the request may have left says so, so nobody retries blindly."""
     try:
-        return call(client, method, url, body, headers, idempotent=False)
+        return call(client, method, url, body, headers, (what, look))
     except Failure as exc:
-        if exc.exit_code == 4 and exc.sent or exc.write_happened == "unknown":
+        if client.wrote and exc.exit_code == 4 or exc.write_happened == "unknown":
             raise unconfirmed(what, exc, look) from exc
         raise
     finally:
@@ -491,6 +502,8 @@ def send(client, plan):
     if plan.get("_action"):
         found = read_back(what, look, lambda: on_list(client, plan["_ad"]))  # the lists are fetched live after the write
         if plan["_action"] == "auto-renew":
+            if '"success":true' not in "".join(text.split()):  # a page or a redirect is no answer
+                raise unconfirmed(what, f"HTTP {code}, answer {text.strip()[:40]!r}", look)
             return {"mode": "sent", "sent": [{"step": what, "status": code, "answer": text.strip()[:200]}], "list": found}
         if found not in {"deactivate": ("inactive",), "remove": (None,)}.get(plan["_action"], ("active", "waiting")):
             raise unconfirmed(what, f"the ad is on {f'the {found} list' if found else 'no list'}", look)
