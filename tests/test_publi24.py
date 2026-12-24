@@ -699,6 +699,7 @@ def test_displayed_comma_grouping_in_search(run):
 @pytest.mark.parametrize(("display", "expected"), [
     ("1,234,567 EUR", 1234567), ("1,234.50 EUR", 1234.5),
     ("250,50 EUR", 250.5), ("75 000 EUR", 75000),
+    ("0,125 EUR", 0.125), ("0.125 EUR", 0.125), ("10,125 EUR", 10125),
 ])
 def test_displayed_money_formats(display, expected):
     assert listings.money(display) == (expected, "EUR")

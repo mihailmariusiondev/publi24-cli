@@ -35,8 +35,8 @@ def number(value):
 
 
 def shown(text):
-    """A number as the page prints it: a dot or comma before exactly three digits groups thousands ("1.200 m²"), any other is the decimal mark."""
-    return number(re.sub(r"(?<=\d)[.,](?=\d{3}(?!\d))", "", str(text)))
+    """A number as the page prints it: a dot or comma before exactly three digits groups thousands ("1.200 m²"), unless a lone 0 leads ("0,125"); any other is the decimal mark."""
+    return number(re.sub(r"(?<=\d)(?<!\b0)[.,](?=\d{3}(?!\d))", "", str(text)))
 
 
 def txt(node, selector=None):

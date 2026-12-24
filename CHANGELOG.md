@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Areas and prices are read as printed: `detail` gives 1200 for "1.200 m²" (it gave 1.2) and `my-ads` 99.5 for "99,50 RON" and 1250 for "1.250,00 EUR" (9950 and 125000).
+- Areas and prices are read as printed: `detail` gives 1200 for "1.200 m²" (it gave 1.2) and `my-ads` 99.5 for "99,50 RON" and 1250 for "1.250,00 EUR" (9950 and 125000). "0,125" is 0.125, not 125.
 - An account list whose rows key is missing is `drift`, not an empty list. robots.txt is read once a day. `--price-min`, `--price-max`, `--surface-min` and `--surface-max` work as in the sibling tools.
 - A confirmed write the site answers with 403, 429 or a challenge exits 6 (`write_happened: "unknown"`, `outcome: "unconfirmed"`, cooldown started), no longer 5 with `write_happened: false`: the change may have been applied. A cooldown or a 5xx backoff that was already running sent nothing and says so (exit 5 or 4, `write_happened: false`). `next_step` names the read to run after the cooldown, also for `reply` and the photo commands.
 - Once a confirmed write left, whatever stops the command is exit 6: a full disk, a bug, Ctrl+C, SIGTERM. The last two print the JSON envelope too (exit 1 when nothing was written). `auto-renew` is done only when the site answers `success`.
