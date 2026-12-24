@@ -493,10 +493,11 @@ def send(client, plan):
             raise unconfirmed(what, f"the ad is on {f'the {found} list' if found else 'no list'}", look)
         return {"mode": "sent", "sent": [{"step": what, "status": code}], "list": found, "verified": True}
     answer = text.strip().strip('"')
-    if what == "message" and answer in ("vip", "phone confirmation", "offer too low"):  # the refusals the site's script knows
+    # the refusals the site's script knows; it undoes a photo change answered False
+    if answer in ("vip", "phone confirmation", "offer too low") if what == "message" else answer.lower() == "false":
         raise rejected(what, code, f"answer {answer!r}")
-    # the script takes only "sent" for a message; a photo call answers JSON or True, never a page or nothing
-    if not 200 <= code < 300 or (answer != "sent" if what == "message" else not answer or answer.startswith("<")):
+    # the script takes "sent" for a message from an ad page and the new message's HTML in the inbox; a photo call answers JSON or True, never a page or nothing
+    if not 200 <= code < 300 or (answer != "sent" and 'class="chat' not in answer if what == "message" else not answer or answer.startswith("<")):
         raise unconfirmed(what, f"HTTP {code}, answer {answer[:40]!r}", look)
     return {"mode": "sent", "sent": [{"step": what, "status": code}]}
 

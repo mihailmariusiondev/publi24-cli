@@ -392,6 +392,23 @@ def test_a_reply_or_photo_is_refused_only_by_a_refusal(acct, tmp_path, answer, e
     assert len(sent(acct)) == 2
 
 
+def test_a_photo_change_the_site_answers_false_is_refused(acct):
+    edit_routes(acct)
+    acct.routes[("DELETE", "/mapi/MyArticles/DeletePicture/11")] = (200, {}, "false")
+    acct.routes[("GET", "/pagini-personale")] = (200, {}, f'<input name="__RequestVerificationToken" value="{TOKEN}">')
+    acct.routes[("POST", "/PlaceAd/ReorderPictures")] = (200, {}, "False")
+    for args in (("photo-remove", GUID, "11"), ("photo-order", GUID, "--order", "12,11")):
+        code, out = acct(*args, "--confirm")
+        assert (code, out["error"]["code"], out["error"]["write_happened"]) == (4, "rejected", False), args
+
+
+def test_a_reply_answered_with_the_new_message_is_sent(acct):
+    acct.routes[("GET", "/pagini-personale")] = (200, {}, f'<input name="__RequestVerificationToken" value="{TOKEN}">')
+    acct.routes[("POST", "/Inbox/SendInbox")] = (200, {}, '<div class="chat-message">Hello</div>')
+    code, out = acct("reply", "c9", "--ad", PUBLIC, "--title", "Flat", "--text", "Hello", "--confirm")
+    assert (code, out["data"]["mode"]) == (0, "sent")
+
+
 def test_an_edit_or_activation_answered_408_is_unconfirmed(acct):
     edit_routes(acct, post=(408, {}, ""))
     unconfirmed(*acct("edit-ad", GUID, "--price", "1", "--confirm"), f"publi24 ad {GUID}")
