@@ -634,6 +634,8 @@ def main(argv=None, *, min_interval=0, history_path=None, client_type=Client):
                 data.update(history.record(scope, data, history_path))
         if getattr(args, "fields", None):  # after the snapshot is saved: the history keeps whole rows
             data["rows"] = project(data["rows"], args.fields)
+        if "rows" in data:  # CONTRACT rule 8: every list says whether it was cut
+            data = {"truncated": False, "next_cursor": None, **data}
         if warnings:
             data["warnings"] = warnings
         if outcome == "ok" and "rows" in data and not data["rows"]:
@@ -641,7 +643,7 @@ def main(argv=None, *, min_interval=0, history_path=None, client_type=Client):
     except (Failure, OSError, sqlite3.Error, ValueError, OverflowError) as exc:
         if not isinstance(exc, Failure):
             exc = Failure(1, "Local configuration, storage or output failed")
-        exit_code, outcome = exc.exit_code, exc.kind
+        exit_code, outcome = exc.exit_code, "unconfirmed" if exc.exit_code == 6 else exc.kind
         message, next_step = str(exc), NEXT[exit_code]
         if outcome == "drift":
             message = f"{args.command}: {message}"

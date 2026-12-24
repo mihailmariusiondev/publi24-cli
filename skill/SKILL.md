@@ -50,6 +50,7 @@ and the `photo-*` commands, its `public_id` to `inbox --ad` and `reply --ad`.
 Account pages read as `profile`, `counters`, `notifications`, `saved-searches`, `followed-users`, `credits`, `transactions`, `loyalty`, `missions`, `billing-addresses`, `cards`, `phones`, `notification-settings`, `courier-ads` (`docs/COVERAGE.md` lists every site page and what has no command). `ad-action ID deactivate|activate|remove|auto-renew` changes an ad's status. Every write prints the exact request and sends only with `--confirm`: show the
 preview to the user first. `edit-ad` takes `--price` and `--description` or
 `--description-file`; with `--confirm` it reads the form back (`verified`; exit 6 when it cannot be confirmed).
+A block (403, 429, challenge) that answers a confirmed write is exit 6: it may have been applied, read it back after the cooldown.
 Exit 5 on an account command is a block: stop, open publi24.ro once in that
 Chrome so its cookies refresh; the CLI re-reads them itself after the cooldown.
 Exit 3 means the login ended or Chrome holds another account: log in again in

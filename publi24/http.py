@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 import fcntl
 import hashlib
+from http.client import HTTPException
 import json
 import os
 from pathlib import Path
@@ -11,7 +12,7 @@ import random
 import re
 import tempfile
 import time
-from urllib.error import HTTPError, URLError
+from urllib.error import HTTPError
 from urllib.parse import parse_qsl, urlsplit
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
@@ -31,6 +32,8 @@ BUNDLE_PATH = r"/bundles/(?:searchfilters_js|searchjsnorefresh|detailadjs)"
 
 
 class Failure(Exception):
+    sent = True  # False: a running backoff refused the request before it left
+
     def __init__(self, exit_code, message, kind=None, retryable=False):
         super().__init__(message)
         self.exit_code = exit_code
@@ -217,7 +220,9 @@ class Client:
             clock = read_json(self.clock) or {}
             if clock.get("until", 0) > time.time():
                 if clock.get("reason", "").startswith("HTTP 5"):
-                    raise Failure(4, "Site backoff until " + stamp(clock["until"]), retryable=True)
+                    failure = Failure(4, "Site backoff until " + stamp(clock["until"]), retryable=True)
+                    failure.sent = False
+                    raise failure
                 raise Failure(5, "Site cooldown until " + stamp(clock["until"]))
             yield clock
 
@@ -236,7 +241,7 @@ class Client:
         try:
             self.requests += 1
             status, headers, raw = get(url)
-        except (URLError, OSError) as exc:
+        except (OSError, HTTPException) as exc:  # a body cut half-way is an HTTPException
             raise Failure(4, "Publi24 connection failed", retryable=True) from exc
         finally:
             clock = {"last": time.time()}

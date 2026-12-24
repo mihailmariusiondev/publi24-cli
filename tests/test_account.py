@@ -383,10 +383,10 @@ def test_a_reply_or_photo_is_refused_only_by_a_refusal(acct, tmp_path, answer, e
     acct.routes[("POST", "/Inbox/SendInbox")] = acct.routes[("POST", "/mapi/MyArticles/UploadPictureMultipart")] = answer
     image = tmp_path / "pic.jpg"
     image.write_bytes(b"\xff\xd8JPEGDATA")
-    for args in (("reply", "c9", "--ad", PUBLIC, "--title", "Flat", "--text", "Hello"), ("photo-add", GUID, str(image))):
+    for args, look in ((("reply", "c9", "--ad", PUBLIC, "--title", "Flat", "--text", "Hello"), "publi24 inbox --sent"), (("photo-add", GUID, str(image)), f"publi24 ad {GUID}")):
         code, out = acct(*args, "--confirm")
         if exit_code == 6:
-            unconfirmed(code, out, "the ad or conversation")
+            unconfirmed(code, out, look)
         else:
             assert (code, out["error"]["code"], out["error"]["write_happened"]) == (4, "rejected", False)
     assert len(sent(acct)) == 2
@@ -535,12 +535,48 @@ def test_a_write_is_never_repeated(acct, tmp_path):
     edit_routes(acct, post=CHALLENGE)
     acct.chrome[:] = [entry("cf_clearance", "new")]
     code, out = acct("edit-ad", GUID, "--price", "1", "--confirm")
-    assert code == 5 and len(sent(acct)) == 1 and clock(tmp_path)["reason"] == "challenge"
+    unconfirmed(code, out, f"publi24 ad {GUID}")
+    assert len(sent(acct)) == 1 and clock(tmp_path)["reason"] == "challenge"
     os.unlink(tmp_path / "state" / "publi24" / "clock.json")
     edit_routes(acct, post=LOGGED_OUT)
     acct.chrome[:] = [entry(".ASPXAUTH", "newer-login", "www.publi24.ro")]
     code, out = acct("edit-ad", GUID, "--price", "1", "--confirm")
-    assert (code, out["error"]["code"]) == (3, "auth_required") and len(sent(acct)) == 2  # one more POST, not two
+    assert (code, out["error"]["code"], out["error"]["write_happened"]) == (3, "auth_required", False) and len(sent(acct)) == 2  # one more POST, not two
+
+
+@pytest.mark.parametrize("answer", [(403, {}, ""), (429, {}, ""), CHALLENGE])
+def test_a_write_the_site_blocks_is_unconfirmed_and_starts_the_cooldown(acct, tmp_path, answer):
+    """A 403 has come back for a change the site had applied."""
+    edit_routes(acct, post=answer)
+    code, out = acct("edit-ad", GUID, "--price", "1", "--confirm")
+    unconfirmed(code, out, f"publi24 ad {GUID}")
+    assert (out["outcome"], out["error"]["code"]) == ("unconfirmed", "upstream")
+    assert len(sent(acct)) == 1 and clock(tmp_path)["until"] > time.time()
+
+
+@pytest.mark.parametrize("reason, exit_code", [("HTTP 429", 5), ("HTTP 503", 4)])
+def test_a_cooldown_that_starts_before_the_write_sent_nothing(acct, tmp_path, monkeypatch, reason, exit_code):
+    edit_routes(acct)
+    write = account.write
+
+    def blocked_meanwhile(*args):  # another command is blocked between this command's reads and its write
+        (tmp_path / "state" / "publi24" / "clock.json").write_text(json.dumps({"last": time.time(), "until": time.time() + 600, "reason": reason}))
+        return write(*args)
+    monkeypatch.setattr(account, "write", blocked_meanwhile)
+    code, out = acct("edit-ad", GUID, "--price", "1", "--confirm")
+    assert (code, out["error"]["write_happened"]) == (exit_code, False) and sent(acct) == []
+
+
+def test_every_list_says_whether_it_was_cut(acct):
+    acct.routes[("GET", "/pagini-personale")] = (200, {}, ADS)
+    acct.routes[("GET", "/mesaje")] = (200, {}, INBOX_EMPTY)
+    acct.routes[("GET", "/mapi/account/PhoneList")] = (200, {}, "[]")
+    for name in ("my-ads", "inbox", "phones"):
+        data = acct(name)[1]["data"]
+        assert data["truncated"] is False and data["next_cursor"] is None, name
+    acct.routes[("GET", "/pagini-personale")] = (200, {}, ADS + '<ul class="pagination"><li class="current"><a>1</a></li><li class="arrow"><a href="?pag=2">2</a></li></ul>')
+    data = acct("my-ads")[1]["data"]
+    assert data["truncated"] is True and data["next_cursor"] is None
 
 
 @pytest.mark.parametrize("answer, code", [(LOGGED_OUT, 3), (CHALLENGE, 5)])
@@ -718,7 +754,7 @@ def activation(acct, answer, after=None):
     return lambda: [r for r in acct.seen if "/ActivateArticles" in r["url"]]
 
 
-@pytest.mark.parametrize("answer, exit_code", [((403, {}, ""), 5), (CHALLENGE, 5), (LOGGED_OUT, 3)])
+@pytest.mark.parametrize("answer, exit_code", [((403, {}, ""), 6), (CHALLENGE, 6), (LOGGED_OUT, 3)])
 def test_an_activation_is_a_write_and_is_never_repeated_with_newer_cookies(acct, answer, exit_code):
     tries = activation(acct, answer)
     acct.routes[("GET", "/pagini-personale")] = (200, {}, ADS)  # Chrome's newer cookies belong to the same account, so a read would take them

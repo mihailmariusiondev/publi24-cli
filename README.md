@@ -79,7 +79,8 @@ Redirects to the login page that Chrome's cookies do not fix end in exit 3. Ever
 `photo-remove`, `photo-order`) prints the exact request and sends nothing unless
 `--confirm` is given. `edit-ad` rebuilds the site's own form submission (price and
 description changed, everything else as the page holds it) and reads the form back
-afterwards; it and `ad-action` exit 6 when the read-back fails or does not show the change. Known limits: `inbox` lists rows but conversation pages
+afterwards; it and `ad-action` exit 6 when the read-back fails or does not show the change. A write answered 403, 429 or with a challenge
+starts the cooldown and exits 6 too (it may have been applied): read it back once the cooldown ends. Known limits: `inbox` lists rows but conversation pages
 (read one thread) are not implemented, because no conversation was ever available
 to observe; `reply` follows the site's own script and was never observed on a
 live thread; `ad` pages beyond the first of a long list are not followed.
@@ -100,7 +101,7 @@ check offline doctor before making another request.
 
 `--json` emits one schema-version-2 envelope with `ok`, `outcome`, `exit_code`,
 `data` and `error`. `--format jsonl` or `--format csv` emits listing or change
-rows. CSV encodes arrays and objects as JSON. Rows carry a source URL and
+rows. Every `rows` list comes with `truncated` and `next_cursor` (null when there is nothing to resume). CSV encodes arrays and objects as JSON. Rows carry a source URL and
 retrieval time. `valid_from_local` holds the site's “Valabil din” display.
 `created_at_estimate` is inferred from the ad number when plausible.
 
@@ -115,7 +116,7 @@ Use `--strict-drift` when you need optional-field warnings to fail the command.
 - 2 — Invalid usage
 - 3 — Upstream authentication required
 - 4 — Upstream unavailable or response shape unverified
-- 5 — Robots denial, access block, challenge or active cooldown
+- 5 — Robots denial, access block, challenge or active cooldown (a block that answers a write is 6)
 - 6 — Write sent, outcome unconfirmed: `next_step` names the read that settles it; never resend first
 
 ## Command reference

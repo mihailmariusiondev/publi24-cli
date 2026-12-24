@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- A confirmed write the site answers with 403, 429 or a challenge exits 6 (`write_happened: "unknown"`, `outcome: "unconfirmed"`, cooldown started), no longer 5 with `write_happened: false`: the change may have been applied. A cooldown or a 5xx backoff that was already running sent nothing and says so (exit 5 or 4, `write_happened: false`). `next_step` names the read to run after the cooldown, also for `reply` and the photo commands.
+- Every `rows` list has `truncated` and `next_cursor`; `my-ads` says `truncated` when the site shows a next page, which it does not read.
+- A public page cut half-way is a connection failure (exit 4, retryable), no longer a traceback.
+- `cli-session` pin moved: a usage error suggests a word only when it is one slip away; an expired Chrome login counts as no login.
+
 - Fix the description read from the edit form: the CRLF after `<textarea>` was taken as text, so no description edit was ever `verified` and a price-only edit sent an extra empty first line. A read-back that no longer parses is unconfirmed (exit 6). For every write, only a 4xx other than 408 or a refusal the site's script knows is `rejected`; a page, an empty answer or a redirect to `reply` and the photo commands is unconfirmed.
 
 - Fix `edit-ad` and `ad-action`: a read-back that failed after the site took the change said `write_happened: false, retryable: true`, and a change the read-back did not show was `ok`. Both exit 6 now with `write_happened: "unknown"` and the read that settles it, as does any write with a lost answer (it was exit 4 and `true`). `ad-action activate`, which the site sends as a GET, is never repeated with newer cookies.

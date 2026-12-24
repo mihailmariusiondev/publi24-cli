@@ -1,5 +1,6 @@
 """Synthetic captures and fake transport, with all sockets disabled."""
 import csv
+from http.client import IncompleteRead
 import io
 import json
 import re
@@ -149,7 +150,7 @@ def test_empty_and_not_found(run):
 @pytest.mark.parametrize("args, word, fix", [
     (("doctr",), "doctr", "Did you mean `publi24 doctor --json`?"),
     (("doctor", "--liev"), "--liev", "Did you mean `publi24 doctor --live --json`?"),
-    (("search", "--coun", "Brasov"), "--coun", "Did you mean `publi24 search --county Brasov --json`?"),
+    (("search", "--conty", "Brasov"), "--conty", "Did you mean `publi24 search --county Brasov --json`?"),
     (("doctor", "--zzz"), "--zzz", "Run `publi24 doctor --help`."),
 ])
 def test_usage_errors_name_the_fix(run, args, word, fix):
@@ -195,6 +196,14 @@ def test_block_is_terminal_and_durable(run, status, headers, body):
     assert run("detail", DETAIL, "--fresh", "--json")[0] == 5
     assert run.calls == [http.ROBOTS, DETAIL]
     assert run("doctor", "--json")[1]["data"]["clock"]["until"] > 0
+
+
+def test_a_body_cut_half_way_is_a_retryable_connection_failure(run, monkeypatch):
+    def cut(self, limit):
+        raise IncompleteRead(b"half")
+    monkeypatch.setattr(type(http.build_opener().open(http.Request(http.ROBOTS), 30)), "read", cut)
+    code, value = run("search", "--city", "Brasov", "--json")
+    assert (code, value["error"]["code"], value["error"]["retryable"]) == (4, "upstream", True)
 
 
 def test_robots_denies_before_data_get(run):

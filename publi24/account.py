@@ -188,7 +188,9 @@ def send_saved(client, method, url, data=None, headers=None, idempotent=None):
     try:
         reply = site.request(method, url, headers_for(headers), data, idempotent=idempotent)
     except (Blocked, LoggedOut) as stop:
-        raise stopped(site, stop) from None
+        failure = stopped(site, stop)
+        failure.write_happened = stop.write_happened  # "unknown" for a write answered 403, 429 or with a challenge; a running cooldown sent nothing
+        raise failure from None
     except OSError as exc:
         raise Failure(4, "Publi24 connection failed", retryable=True) from exc
     if reply.status >= 500:
@@ -246,7 +248,8 @@ def my_ads(client, which, warnings):
         raise Failure(4, "Publi24 returned no ads page")
     rows = ads_page(html, warnings)
     save_jar(files()[1], sorted(known_ads() | {row["id"] for row in rows}))  # the ad ids are what tells this account from another
-    return {"list": which, "rows": rows}
+    # shortcut: the first page only, and its pager was never observed (assumed the search page's); follow it once an account shows one
+    return {"list": which, "rows": rows, "truncated": bool(BeautifulSoup(html, "html.parser").select_one("ul.pagination li.arrow a[href]"))}
 
 
 def stats(client, ad, days):
@@ -339,7 +342,7 @@ def redact(body, secret):
 def unconfirmed(what, why, look):
     exc = Failure(6, f"The {what} was sent but is not confirmed: {why}")
     exc.write_happened = "unknown"
-    exc.next_step = f"Not confirmed: check {look} before repeating the {what}, which may have been applied."
+    exc.next_step = f"Not confirmed: check {look} (after the cooldown, if one started) before repeating the {what}, which may have been applied."
     return exc
 
 
@@ -348,7 +351,7 @@ def write(client, what, method, url, body, headers, look):
     try:
         return call(client, method, url, body, headers, idempotent=False)
     except Failure as exc:
-        if exc.exit_code == 4:
+        if exc.exit_code == 4 and exc.sent or exc.write_happened == "unknown":
             raise unconfirmed(what, exc, look) from exc
         raise
     finally:
@@ -409,7 +412,7 @@ def upload_plan(client, ad_id, path):
     url = f"{ORIGIN}/mapi/MyArticles/UploadPictureMultipart?articleId={ad_id}&rank={rank}"
     return {"request": {"method": "POST", "url": url, "headers": headers,
                         "body": head + f"<{file.stat().st_size} bytes of {file.name}>" + tail},
-            "_send": ("photo upload", "POST", url, head.encode() + file.read_bytes() + tail.encode(), headers)}
+            "_send": ("photo upload", "POST", url, head.encode() + file.read_bytes() + tail.encode(), headers), "_ad": ad_id}
 
 
 def remove_plan(client, ad_id, picture):
@@ -418,7 +421,7 @@ def remove_plan(client, ad_id, picture):
     headers = {**API, "Origin": ORIGIN}
     url = f"{ORIGIN}/mapi/MyArticles/DeletePicture/{picture}"
     return {"request": {"method": "DELETE", "url": url, "headers": headers, "body": None},
-            "_send": ("photo removal", "DELETE", url, None, headers)}
+            "_send": ("photo removal", "DELETE", url, None, headers), "_ad": ad_id}
 
 
 def order_plan(client, ad_id, order):
@@ -430,7 +433,7 @@ def order_plan(client, ad_id, order):
     body = json.dumps({"pictureIds": order}, separators=(",", ":"))
     url = ORIGIN + "/PlaceAd/ReorderPictures"
     return {"request": {"method": "POST", "url": url, "headers": {**headers, "__RequestVerificationToken": "<antiforgery token>"},
-                        "body": body}, "_send": ("photo order", "POST", url, body.encode(), headers)}
+                        "body": body}, "_send": ("photo order", "POST", url, body.encode(), headers), "_ad": ad_id}
 
 
 DEACTIVATE_REASONS = ("S-a realizat prin Publi24", "S-a realizat prin alt portal", "Alt motiv")  # the buttons of the site's own dialog
@@ -469,8 +472,8 @@ def preview(plan):
 def send(client, plan):
     """Send a previewed plan for real (--confirm). The answer must be a success the site's own page would accept, and what is read back must show it."""
     what, method, url, body, headers = plan["_send"]
-    look = (f"`publi24 ad {plan['_ad']}`" if what == "edit" else "`publi24 my-ads --list active` (then inactive, waiting, rejected)" if "_action" in plan
-            else "the ad or conversation")
+    look = ("`publi24 inbox --sent`" if what == "message" else "`publi24 my-ads --list active` (then inactive, waiting, rejected)" if "_action" in plan
+            else f"`publi24 ad {plan['_ad']}`")
     code, reply, text = write(client, what, method, url, body, headers, look)
     if code == 408:
         raise unconfirmed(what, "HTTP 408", look)
