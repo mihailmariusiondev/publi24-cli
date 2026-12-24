@@ -270,7 +270,7 @@ class Client:
             entry = self.cached(url)
             if not (force or self.fresh) and self.max_age > 0:
                 cached = read_json(entry)
-                if cached and time.time() - cached["time"] <= self.max_age:
+                if cached and time.time() - cached["time"] <= (86400 if url == ROBOTS else self.max_age):
                     self.cache_hits += 1
                     return cached
             status, headers, raw, sample = self.exchange(clock, url)

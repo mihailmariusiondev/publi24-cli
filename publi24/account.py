@@ -16,7 +16,7 @@ from urllib.parse import quote_plus, urlencode, urlsplit
 from bs4 import BeautifulSoup
 from cli_session import Blocked, LoggedOut, Pacer, Reply, Session, chrome_cookies, chrome_major, jar_from_entries, read_jar, renew_from_chrome, save_jar, user_agent
 
-from . import editform
+from . import editform, listings
 from .http import ORIGIN, Failure, config, is_challenge, stamp, xdg
 
 GUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
@@ -237,7 +237,7 @@ def ads_page(html, warnings):
             "id": box["data-desktop-id"], "public_id": re.search(r"/([a-z0-9]{32})\.html", url)[1], "url": url,
             "number": text(".article-id span"), "title": " ".join(link.get_text().split()),
             "price_text": text(".article-price"),
-            "price": int(re.sub(r"\D", "", price[1])) if price and re.sub(r"\D", "", price[1]) else None,
+            "price": listings.shown(price[1]) if price else None,
             "currency": price[2].upper() if price else None, "labels": labels, "days_left": days,
             "views": int(stats.get_text()) if stats and stats.get_text().strip().isdigit() else None,
             "phone_views": int(phone.get_text()) if phone and phone.get_text().strip().isdigit() else None,
@@ -573,6 +573,8 @@ def read_paged(client, name, page_no, size):
     paging = data.get("paging") or data.get("pagingInfo") or {}
     total = paging.get("totalCount", paging.get("totalItems"))
     pages = paging.get("pageCount", paging.get("totalPages"))
+    if data and rows_key not in data:  # {} is the 204 of an empty list
+        raise Failure(4, f"{name}: the answer has no {rows_key}", "drift")
     rows = data.get(rows_key, [])
     return {"rows": rows, "page": page_no, "total": len(rows) if total is None else total, "next_cursor": page_no + 1 if pages and page_no < pages else None,
             "truncated": bool(pages and page_no < pages)}

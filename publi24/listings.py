@@ -34,6 +34,11 @@ def number(value):
     return int(parsed) if parsed == int(parsed) else float(parsed)
 
 
+def shown(text):
+    """A number as the page prints it: a dot or comma before exactly three digits groups thousands ("1.200 m²"), any other is the decimal mark."""
+    return number(re.sub(r"(?<=\d)[.,](?=\d{3}(?!\d))", "", str(text)))
+
+
 def txt(node, selector=None):
     if node is not None and selector:
         node = node.select_one(selector)
@@ -68,10 +73,7 @@ def money(text):
     currency = re.search(r"\b(EUR|RON|USD|GBP|CHF)\b", text or "")
     if not currency:
         return None, None
-    # Public cards use commas for groups of three digits in displayed prices.
-    text = re.sub(r"(?<![\d.,])\d{1,3}(?:,\d{3})+(?=(?:\.\d+)?\s+[A-Z]{3}\b)",
-                  lambda match: match[0].replace(",", ""), text)
-    return number(text), currency[1]
+    return shown(text), currency[1]
 
 
 def optional(value, expected, field, warnings, fallback=None):
@@ -169,11 +171,7 @@ def search_page(source, warnings=None):
                 if re.search(r"\bm\s*[²2]", area or info):
                     key = "land_m2" if record["kind"] == "land" else "usable_m2"
                     if record[key] is None:
-                        # Cards use dot-grouped thousands for land, while JSON-LD uses a numeric value.
-                        area_text = area or info
-                        if key == "land_m2":
-                            area_text = re.sub(r"(?<=\d)\.(?=\d{3}(?:\D|$))", "", area_text)
-                        record[key] = number(area_text)
+                        record[key] = shown(area or info)
             location = txt(card, ".article-location")
             if location:
                 parts = [part.strip() for part in location.split(",")]
@@ -246,7 +244,7 @@ def detail_page(source, warnings=None):
         "views": ("vizualizari",), "previous_price": ("pret-anterior", "pret-vechi"),
     }.items():
         if record[key] is None:
-            record[key] = next((number(attrs[label]) for label in labels if label in attrs), None)
+            record[key] = next((shown(attrs[label]) for label in labels if label in attrs), None)
     record["floor"] = record["floor"] or attrs.get("etaj")
     location = soup.select_one(".detail-info p")
     if location:

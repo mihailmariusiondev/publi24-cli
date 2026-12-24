@@ -176,12 +176,12 @@ def parser():
             command.add_argument("--county", help="Romanian county (judet) name or URL slug; optional with a town --city.")
             command.add_argument("--city", help="Locality name or URL slug. A town (municipiu/oras) finds its own county; "
                                                 "a village or commune needs --county.")
-            command.add_argument("--min-price", type=nonnegative, help="Minimum price in the site's selected currency.")
-            command.add_argument("--max-price", type=nonnegative, help="Maximum price in the site's selected currency.")
+            command.add_argument("--min-price", "--price-min", type=nonnegative, help="Minimum price in the site's selected currency.")
+            command.add_argument("--max-price", "--price-max", type=nonnegative, help="Maximum price in the site's selected currency.")
             command.add_argument("--currency", choices=("eur", "ron"), help="Native search display/filter currency (default EUR).")
             command.add_argument("--rooms", type=positive, help="Exact room count.")
-            command.add_argument("--min-surface", type=nonnegative, help="Minimum usable surface (land area for land).")
-            command.add_argument("--max-surface", type=nonnegative, help="Maximum usable surface (land area for land).")
+            command.add_argument("--min-surface", "--surface-min", type=nonnegative, help="Minimum usable surface (land area for land).")
+            command.add_argument("--max-surface", "--surface-max", type=nonnegative, help="Maximum usable surface (land area for land).")
             command.add_argument("--floor", help="Floor number or site label, e.g. 0, 2, demisol.")
             command.add_argument("--seller", choices=("private", "agency"), help="Person or company as categorized by the site.")
         if name == "search":

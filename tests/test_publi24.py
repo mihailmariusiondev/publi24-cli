@@ -206,6 +206,21 @@ def test_a_body_cut_half_way_is_a_retryable_connection_failure(run, monkeypatch)
     assert (code, value["error"]["code"], value["error"]["retryable"]) == (4, "upstream", True)
 
 
+def test_detail_reads_grouped_thousands_in_areas(run):
+    body = cli.fixture("detail")["body"].replace('"additionalProperty":[{"name":"Numar bai","value":"1"}]',
+        '"additionalProperty":[{"name":"Suprafata teren","value":"1.200 m²"}]')
+    run.replies[DETAIL] = (200, {}, body)
+    assert run("detail", DETAIL, "--json")[1]["data"]["rows"][0]["land_m2"] == 1200
+
+
+def test_robots_rules_are_kept_a_day(run, monkeypatch):
+    now = [http.time.time()]
+    monkeypatch.setattr(http.time, "time", lambda: now[0])
+    for hours, reads in ((0, 1), (3, 1), (25, 2)):
+        now[0] += hours * 3600
+        assert run("detail", DETAIL, "--json")[0] == 0 and run.calls.count(http.ROBOTS) == reads
+
+
 def test_robots_denies_before_data_get(run):
     run.replies[http.ROBOTS] = (200, {}, "User-agent: *\nDisallow: /anunturi/*/sample/$\nDisallow: /anunturi/*/anunt/\n")
     assert run("detail", DETAIL, "--json")[1]["error"]["code"] == "robots_denied"

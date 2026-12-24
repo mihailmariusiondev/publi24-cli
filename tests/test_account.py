@@ -210,6 +210,12 @@ def test_status_is_offline_and_hides_values(acct):
     assert out["data"]["auth_source"] == "chrome-cookies"
 
 
+def test_my_ads_reads_the_price_as_it_is_printed(acct):
+    for printed, price in (("99,50 RON", 99.5), ("1.250,00 EUR", 1250), ("1.250.000 RON", 1250000), ("48 000 EUR", 48000)):
+        acct.routes[("GET", "/pagini-personale")] = (200, {}, ADS.replace("48 000 EUR", printed))
+        assert acct("my-ads")[1]["data"]["rows"][0]["price"] == price
+
+
 def test_my_ads_parses_a_card_and_sends_the_saved_user_agent(acct):
     acct.routes[("GET", "/pagini-personale")] = (200, {}, ADS)
     code, out = acct("my-ads")
@@ -729,6 +735,9 @@ def test_account_page_lists_page_and_say_when_more_follow(acct):
     acct.routes[("GET", "/mapi/FollowUsers/FollowedUsers")] = (204, {}, "")
     code, out = acct("followed-users")
     assert (code, out["outcome"], out["data"]["total"]) == (0, "empty", 0)
+    acct.routes[("GET", "/mapi/FollowUsers/FollowedUsers")] = (200, {}, json.dumps({"rows": [{"id": "u1"}], "paging": {"totalCount": 1}}))
+    code, out = acct("followed-users")
+    assert (code, out["error"]["code"]) == (4, "drift")  # a renamed key is not an empty list
     acct.routes[("GET", "/mapi/SearchAgents")] = (200, {}, "<html>moved</html>")
     code, out = acct("saved-searches")
     assert (code, out["error"]["code"]) == (4, "drift")
