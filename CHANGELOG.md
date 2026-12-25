@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- A write without `--confirm` has `outcome: "preview"`, as in the sibling tools; it said `ok`, like one that was sent.
+- `doctor` calls the robots policy `stale` only when the next read fetches it again (after a day, not after `PUBLI24_MAX_AGE`).
+- `my-ads` with a message count that is not a plain number gives null and a warning, like the other counts; the whole list failed.
+- A paged account list that arrives as a bare JSON list is `drift` (exit 4), not an unexpected error with a traceback.
+- `counters` answered with a page instead of numbers is `drift` (exit 4) and names the counter, not a local configuration failure.
+- A block that says `Retry-After: 0` (or a date already past) still starts a cool-down of one minute at least (it was one second).
 - A 403 or 429 whose page was cut half-way starts the cool-down like a whole one: it was a retryable network error, and the next request went out at once.
 - Areas and prices are read as printed: `detail` gives 1200 for "1.200 m²" (it gave 1.2) and `my-ads` 99.5 for "99,50 RON" and 1250 for "1.250,00 EUR" (9950 and 125000). "0,125" is 0.125, not 125.
 - An account list whose rows key is missing is `drift`, not an empty list. robots.txt is read once a day. `--price-min`, `--price-max`, `--surface-min` and `--surface-max` work as in the sibling tools.

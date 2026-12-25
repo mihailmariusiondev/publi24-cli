@@ -540,7 +540,7 @@ def account_command(client, args, warnings):
         plan = account.order_plan(client, args.ad_id, args.order)
     if plan is None:
         return {"rows": []}, "not_found"
-    return (account.send(client, plan) if args.confirm else account.preview(plan)), "ok"
+    return (account.send(client, plan), "ok") if args.confirm else (account.preview(plan), "preview")
 
 
 def export(rows, output_format, stream):

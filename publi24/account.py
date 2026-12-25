@@ -233,6 +233,7 @@ def ads_page(html, warnings):
         stats = item.select_one("p.viewcount span")
         phone = next((p.find_all("span")[-1] for p in item.select(".article-meta p") if "tel" in p.get_text()), None)
         messages = item.select_one('a[href^="/mesaje?articleId="]')
+        messages = messages and messages.find_parent("p").find_all("span")[-1].get_text().strip()
         rows.append({
             "id": box["data-desktop-id"], "public_id": re.search(r"/([a-z0-9]{32})\.html", url)[1], "url": url,
             "number": text(".article-id span"), "title": " ".join(link.get_text().split()),
@@ -241,7 +242,7 @@ def ads_page(html, warnings):
             "currency": price[2].upper() if price else None, "labels": labels, "days_left": days,
             "views": int(stats.get_text()) if stats and stats.get_text().strip().isdigit() else None,
             "phone_views": int(phone.get_text()) if phone and phone.get_text().strip().isdigit() else None,
-            "messages": int(messages.find_parent("p").find_all("span")[-1].get_text()) if messages else None,
+            "messages": int(messages) if messages and messages.isdigit() else None,
             "autorenew": text('[class^="autorenew-state-"]'), "editable": item.select_one("a.btn-article-edit") is not None})
         for field in ("views", "phone_views", "messages", "days_left"):
             if rows[-1][field] is None and (field != "days_left" or "inactive" not in rows[-1]["labels"]):
@@ -570,21 +571,15 @@ def read_paged(client, name, page_no, size):
     if name == "transactions":
         query["to"] = time.strftime("%Y-%m-%d", time.gmtime())
     data = json_get(client, path + "?" + urlencode(query), API, name)
+    if not isinstance(data, dict) or data and rows_key not in data:  # {} is the 204 of an empty list
+        raise Failure(4, f"{name}: the answer has no {rows_key}", "drift")
     paging = data.get("paging") or data.get("pagingInfo") or {}
     total = paging.get("totalCount", paging.get("totalItems"))
     pages = paging.get("pageCount", paging.get("totalPages"))
-    if data and rows_key not in data:  # {} is the 204 of an empty list
-        raise Failure(4, f"{name}: the answer has no {rows_key}", "drift")
     rows = data.get(rows_key, [])
     return {"rows": rows, "page": page_no, "total": len(rows) if total is None else total, "next_cursor": page_no + 1 if pages and page_no < pages else None,
             "truncated": bool(pages and page_no < pages)}
 
 
 def counters(client):
-    out = {}
-    for key, path in COUNTERS:
-        code, _, body = call(client, "GET", ORIGIN + path, headers={**API, **AJAX})
-        if code != 200:
-            raise Failure(4, f"Unexpected Publi24 response for the {key} counter (HTTP {code})", retryable=code >= 500)
-        out[key] = json.loads(body)
-    return {"rows": [out]}
+    return {"rows": [{key: json_get(client, path, {**API, **AJAX}, f"the {key} counter") for key, path in COUNTERS}]}

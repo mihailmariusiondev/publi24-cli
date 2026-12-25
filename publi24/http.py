@@ -207,7 +207,7 @@ class Client:
         if cached is None:
             return {"status": "uncached", "source_url": ROBOTS}
         return {**Robots(cached["body"]).summary(), "retrieved_utc": cached["retrieved_utc"],
-                "stale": time.time() - cached["time"] > self.max_age}
+                "stale": not self.max_age or time.time() - cached["time"] > 86400}  # as fetch() judges it
 
     @contextmanager
     def gate(self):
@@ -246,7 +246,7 @@ class Client:
         sample = raw[:24000].lower()
         challenge = is_challenge(headers, raw)
         if status in (403, 429) or challenge:
-            clock["until"] = retry_until(headers, 3600 if status == 429 else 21600)
+            clock["until"] = max(time.time() + 60, retry_until(headers, 3600 if status == 429 else 21600))
             clock["reason"] = "challenge" if challenge else f"HTTP {status}"
             atomic_json(self.clock, clock)
             raise Failure(5, f"{clock['reason']}. Site cooldown until {stamp(clock['until'])}")

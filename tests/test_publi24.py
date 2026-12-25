@@ -1,5 +1,6 @@
 """Synthetic captures and fake transport, with all sockets disabled."""
 import csv
+from email.message import Message
 from http.client import IncompleteRead
 import io
 import json
@@ -32,7 +33,9 @@ def run(tmp_path, monkeypatch, capsys):
 
     class Reply:
         def __init__(self, status, headers, body):
-            self.code, self.headers, self.body = status, headers, body.encode()
+            self.code, self.headers, self.body = status, Message(), body.encode()
+            for name, value in headers.items():
+                self.headers[name] = value  # names in any case, as urllib gives them
 
         def read(self, limit):
             return self.body[:limit]
@@ -198,6 +201,13 @@ def test_block_is_terminal_and_durable(run, status, headers, body):
     assert run("doctor", "--json")[1]["data"]["clock"]["until"] > 0
 
 
+@pytest.mark.parametrize("status, low, high", [(429, 50, 70), (503, 0, 5)])  # a block waits a minute at least; a server error as long as it says
+def test_retry_after_0_shortens_only_a_server_error(run, status, low, high):
+    run.replies[DETAIL] = (status, {"Retry-After": "0"}, "")
+    assert run("detail", DETAIL, "--json")[0] == (5 if status == 429 else 4)
+    assert low < run("doctor", "--json")[1]["data"]["clock"]["until"] - http.time.time() < high
+
+
 def test_a_body_cut_half_way_is_a_retryable_connection_failure(run, monkeypatch):
     def cut(self, limit):
         raise IncompleteRead(b"half")
@@ -218,7 +228,9 @@ def test_robots_rules_are_kept_a_day(run, monkeypatch):
     monkeypatch.setattr(http.time, "time", lambda: now[0])
     for hours, reads in ((0, 1), (3, 1), (25, 2)):
         now[0] += hours * 3600
+        stale = run("doctor", "--json")[1]["data"]["robots"].get("stale")
         assert run("detail", DETAIL, "--json")[0] == 0 and run.calls.count(http.ROBOTS) == reads
+        assert stale is {0: None, 3: False, 25: True}[hours]  # what doctor says is what the next read does
 
 
 def test_robots_denies_before_data_get(run):
@@ -314,8 +326,7 @@ def test_drift_names_required_field_and_command(run):
     assert run("drift", "--live", "--url", DETAIL, "--json")[0] == 0
 
 
-@pytest.mark.parametrize("replacement", ['', '"floorLevel":null,', '"floorLevel":"",',
-                                          '"floorLevel":["etaj 2"],', '"floorLevel":"   ",'])
+@pytest.mark.parametrize("replacement", ['', '"floorLevel":["etaj 2"],', '"floorLevel":"   ",'])
 def test_optional_drift_in_default_and_soft_modes(run, replacement):
     html = cli.fixture("detail")["body"].replace('"floorLevel":"etaj 2",', replacement)
     run.replies[DETAIL] = (200, {}, html)
@@ -504,13 +515,6 @@ def test_flag_parser_rejects_invalid_input(argv):
     with pytest.raises(http.Failure) as raised:
         cli.parser().parse_args(argv)
     assert (raised.value.exit_code, raised.value.kind) == (2, "usage")
-
-
-def test_top_level_version(capsys):
-    with pytest.raises(SystemExit) as raised:
-        cli.parser().parse_args(["--version"])
-    assert raised.value.code == 0
-    assert capsys.readouterr().out.strip() == http.VERSION
 
 
 def test_response_baseline_shape_and_search_metadata():

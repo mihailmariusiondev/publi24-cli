@@ -226,6 +226,9 @@ def test_my_ads_parses_a_card_and_sends_the_saved_user_agent(acct):
         "days_left": 21, "views": 12, "phone_views": 1, "messages": 2, "autorenew": "Autoprelungire inactivă", "editable": True}
     assert acct.seen[-1]["headers"]["user-agent"] == AGENT
     assert "warnings" not in out["data"]
+    acct.routes[("GET", "/pagini-personale")] = (200, {}, ADS.replace("<span>2</span>", "<span>99+</span>"))
+    code, out = acct("my-ads")
+    assert code == 0 and out["data"]["rows"][0]["messages"] is None and "messages missing" in out["data"]["warnings"][0]
 
 
 def test_my_ads_empty_list_and_changed_card(acct):
@@ -281,7 +284,7 @@ def test_edit_preview_is_the_exact_post_and_sends_nothing(acct):
     code, out = acct("edit-ad", GUID, "--price", "47999", "--description", "New\ntext")
     request = out["data"]["request"]
     expected = editform.encode(editform.change(BASE_PAIRS, "47999", "New\ntext"))
-    assert code == 0 and out["data"]["mode"] == "preview"
+    assert (code, out["outcome"], out["data"]["mode"]) == (0, "preview", "preview")
     assert request["body"] == expected.replace(TOKEN, "<antiforgery token>")
     assert dict(parse_qsl(request["body"]))["Description"] == "New\r\ntext"
     assert out["data"]["changes"]["PriceVar"] == {"from": "48000", "to": "47999"}
@@ -738,9 +741,10 @@ def test_account_page_lists_page_and_say_when_more_follow(acct):
     acct.routes[("GET", "/mapi/FollowUsers/FollowedUsers")] = (200, {}, json.dumps({"rows": [{"id": "u1"}], "paging": {"totalCount": 1}}))
     code, out = acct("followed-users")
     assert (code, out["error"]["code"]) == (4, "drift")  # a renamed key is not an empty list
-    acct.routes[("GET", "/mapi/SearchAgents")] = (200, {}, "<html>moved</html>")
-    code, out = acct("saved-searches")
-    assert (code, out["error"]["code"]) == (4, "drift")
+    for body in ("<html>moved</html>", '[{"id": 1}]'):
+        acct.routes[("GET", "/mapi/SearchAgents")] = (200, {}, body)
+        code, out = acct("saved-searches")
+        assert (code, out["error"]["code"]) == (4, "drift"), body
 
 
 def test_counters_read_five_cheap_endpoints(acct):
@@ -752,6 +756,9 @@ def test_counters_read_five_cheap_endpoints(acct):
     code, out = acct("counters")
     assert code == 0 and out["data"]["rows"][0] == {"ads": {"Active": 1, "Inactive": 0}, "messages": 4, "notifications": 2,
                                                     "auto_reposts": 0, "jobs": {"myCandidates": 0, "myApplications": 0}}
+    acct.routes[("GET", "/Inbox/GetTotalMessagesCount")] = (200, {}, PAGE)
+    code, out = acct("counters")
+    assert (code, out["error"]["code"]) == (4, "drift") and "messages counter" in out["error"]["message"]
 
 
 def test_ad_action_previews_the_pages_own_requests_then_reads_back(acct):
