@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `detail` reads "1.234" views as 1234 (it gave 1.234).
 - A write without `--confirm` has `outcome: "preview"`, as in the sibling tools; it said `ok`, like one that was sent.
 - `doctor` calls the robots policy `stale` only when the next read fetches it again (after a day, not after `PUBLI24_MAX_AGE`).
 - `my-ads` with a message count that is not a plain number gives null and a warning, like the other counts; the whole list failed.

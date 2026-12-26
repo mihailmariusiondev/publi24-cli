@@ -618,13 +618,13 @@ def test_detail_html_backfills_optional_fields():
         <div class="article-detail"><p class="article-description">Visible copy only.</p></div>
         <a href="/public-user-profile-sample">Profile</a>
         <div class="partner-site-link"><a href="https://example.invalid/ad">Partner ad</a></div>
-        <span class="article-views-count">42</span>
+        <span class="article-views-count">1.234</span>
         <script>imageList.push({src: '/first.webp'}); imageList.push({src: '/first.webp'});</script>
     """
     row, _ = listings.detail_page(source)
     assert (row["title"], row["description"]) == ("Sample studio", "Visible copy only.")
     assert (row["county"], row["city"], row["location_text"]) == ("Brasov", "Predeal", "Brasov, Predeal")
-    assert (row["price"], row["currency"], row["previous_price"], row["views"]) == (750, "RON", 800, 42)
+    assert (row["price"], row["currency"], row["previous_price"], row["views"]) == (750, "RON", 800, 1234)
     assert (row["price_period_text"], row["valid_from_local"], row["refreshed_at_local"]) == ("per month", None, None)
     assert row["seller_profile_url"] == http.ORIGIN + "/public-user-profile-sample"
     assert row["partner_url"] == "https://example.invalid/ad"

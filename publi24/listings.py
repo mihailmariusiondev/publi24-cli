@@ -295,7 +295,7 @@ def detail_page(source, warnings=None):
     # Only consume already-rendered content. The current widget calls IncrementViewHit.
     views = txt(soup, ".article-views-count")
     if views and record["views"] is None:
-        record["views"] = number(views)
+        record["views"] = shown(views)
     previous = txt(soup, ".detail-title .old-price, .detail-title .previous-price")
     if previous and record["previous_price"] is None:
         record["previous_price"], _ = money(previous)
