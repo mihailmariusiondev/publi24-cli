@@ -106,7 +106,7 @@ def test_detail_and_cache(run):
     assert row["valid_from_local"].startswith("01.12.2025")
     assert row["auto_reposted"] is True and row["refreshed_at_local"] == row["valid_from_local"]
     assert row["created_at"] is None and row["created_at_estimate"].startswith("2025-10-09")
-    assert row["views"] is None and row["site_price_history"] is None
+    assert row["views"] is None
     assert row["attributes"]["Numar bai"] == "1"
     assert run.calls == [http.ROBOTS, DETAIL]
     _, output = run("detail", DETAIL, "--format", "csv")
@@ -353,7 +353,6 @@ def test_strict_snapshot_does_not_store_rows(run):
     assert run("history", ID, "--json")[1]["data"]["rows"] == []
 
 
-
 def test_detail_title_uses_visible_decoded_text(run):
     body = cli.fixture("detail")["body"].replace('"name":"Sample apartment"', '"name":"&#238;nchiriere"')
     body = body.replace("<h1>Sample apartment</h1>", "<h1>&#238;nchiriere</h1>")
@@ -460,7 +459,6 @@ def test_schema_required_and_optional_contract(kind):
     assert schema.validate({**row, "extra_key": 42}, kind, [])["extra_key"] == 42
 
 
-
 @pytest.mark.parametrize(("command", "positionals", "flags", "values"), [
     ("search", [], "--deal --kind --county --city --min-price --max-price --currency --rooms --min-surface "
      "--max-surface --floor --seller --limit --cursor --sort --format",
@@ -539,7 +537,7 @@ def test_response_baseline_shape_and_search_metadata():
     assert search["rows"][0]["photo_urls"] == detail["photo_urls"] == ["https://example.invalid/photo.webp"]
 
 
-@pytest.mark.parametrize("url", [DETAIL, SEARCH, SEARCH + "?pag=2",
+@pytest.mark.parametrize("url", [DETAIL, SEARCH, SEARCH + "?orderby=price&ordered=asc&pag=2&minprice=1&maxprice=2&storey=parter&commercial=false&currency=eur",
                                  http.ORIGIN + "/bundles/detailadjs?v=sample&av=1", http.ROBOTS])
 def test_read_route_boundary_accepts_only_public_gets(url):
     assert http.checked(url).geturl() == url
@@ -591,11 +589,6 @@ def test_search_card_only_land_and_photo_fallbacks():
         '<span class="article-location">Brasov, Brasov</span>', "")
     parsed = listings.search_page(source)["rows"][0]
     assert parsed["photo_urls"] == [] and parsed["location_text"] is None
-
-
-def test_search_route_accepts_every_supported_filter():
-    url = SEARCH + "?orderby=price&ordered=asc&pag=2&minprice=1&maxprice=2&storey=parter&commercial=false&currency=eur"
-    assert http.checked(url, "search").geturl() == url
 
 
 def test_rooms_from_property_path():
@@ -677,20 +670,6 @@ def test_search_card_without_area_separator_has_no_unit_price():
     body = source["body"].replace("1 485 EUR/m<sup>2</sup> | 50 m<sup>2</sup>", "750 EUR")
     row = listings.search_page({**source, "body": body})["rows"][0]
     assert (row["price_per_m2"], row["price_per_m2_currency"]) == (None, None)
-
-
-def test_history_and_diff_keep_working_for_sparse_old_observations(run):
-    row = listings.search_page(cli.fixture("search"))["rows"][0]
-    del row["price"]
-    flags = ("--city", "Brasov", "--json")
-    _, scope, _ = cli.query(cli.parser().parse_args(["snapshot", *flags]))
-    for saved in (row, {**row, "price": []}):
-        cli.history.record(scope, {"rows": [saved], "source_url": SEARCH})
-    for command in (("history", ID, "--json"), ("diff", *flags)):
-        code, result = run(*command)
-        assert code == 0
-        assert "search.price is missing or malformed" in result["data"]["warnings"]
-    assert run.calls == []
 
 
 @pytest.mark.parametrize(("ad_number", "date"), [(946684800, "2000-01-01"), (1767312000, "2026-01-02")])

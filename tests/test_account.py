@@ -81,18 +81,6 @@ BASE_PAIRS = [("__RequestVerificationToken", TOKEN), ("Id", GUID), ("EditMode", 
               ("AutoRenew", "false")]
 
 
-class Reply:
-    def __init__(self, code, headers, body):
-        self.code, self.headers = code, headers
-        self.body = body if isinstance(body, bytes) else str(body).encode()
-
-    def read(self, limit):
-        return self.body[:limit]
-
-    def close(self):
-        pass
-
-
 def entry(name, value, domain=".publi24.ro"):
     return {"name": name, "value": value, "domain": domain, "path": "/", "secure": True, "expires": int(time.time()) + 86400}
 
@@ -119,17 +107,12 @@ def acct(tmp_path, monkeypatch, capsys):
             raise reply
         return reply
 
-    class Opener:  # the public reads (robots.txt) still go over urllib
-        def open(self, request, timeout):
-            return Reply(*answer(request.get_method(), request.full_url, request.data, dict(request.header_items())))
-
     def send(jar, method, url, headers, body=None, **_):  # cli_session's socket layer
         request = Request(url)
         jar.add_cookie_header(request)
         code, reply_headers, text = answer(method, url, body, {**headers, **dict(request.header_items())})
         return code, {k.lower(): v for k, v in reply_headers.items()}, text if isinstance(text, bytes) else str(text).encode()
 
-    monkeypatch.setattr(http, "build_opener", lambda *handlers: Opener())
     monkeypatch.setattr(cli_session.session, "send", send)
 
     def call(*args):
@@ -151,10 +134,10 @@ def edit_routes(acct, post=(302, {"Location": "/promo"}, "")):
     acct.routes[("POST", f"/editeaza-anuntul-{GUID}.html")] = post
 
 
-def applied(acct, price="47999"):
-    """The edit POST of a site that stores the new price."""
+def applied(acct):
+    """The edit POST of a site that stores the price 47999."""
     def post(request):
-        acct.routes[("GET", f"/editeaza-anuntul-{GUID}.html")] = (200, {}, EDIT.replace("48000", price))
+        acct.routes[("GET", f"/editeaza-anuntul-{GUID}.html")] = (200, {}, EDIT.replace("48000", "47999"))
         return 302, {"Location": "/promo"}, ""
     return post
 
@@ -468,15 +451,6 @@ def test_login_redirect_means_exit_3_with_the_chrome_refresh_step(acct):
     assert (code, out["error"]["code"], out["error"]["next_step"]) == (3, "auth_required", account.RELOGIN)
 
 
-def test_challenge_starts_the_cooldown_and_names_the_chrome_step(acct):
-    acct.routes[("GET", "/pagini-personale")] = (403, {"cf-mitigated": "challenge"}, "<title>Just a moment...</title>")
-    code, out = acct("my-ads")
-    assert (code, out["error"]["next_step"]) == (5, account.RELOGIN)
-    n = len(acct.seen)
-    code, out = acct("my-ads")
-    assert code == 5 and len(acct.seen) == n  # refused locally during the cooldown
-
-
 def test_no_session_and_route_allowlist(acct):
     os.unlink(account.files()[0])
     assert acct("my-ads")[1]["error"]["code"] == "auth_required"
@@ -494,8 +468,6 @@ def test_robots_deny_stops_an_account_route(acct):
 
 
 # ---- session renewal, cooldown, headers ------------------------------------------------------------------
-
-
 
 def by_cookie(cookie, good, bad):
     """Answers `good` to a request carrying `cookie`, `bad` to any other."""
@@ -535,7 +507,7 @@ def test_the_same_cookies_in_chrome_mean_a_cooldown_and_no_repeat(acct, tmp_path
     acct.chrome[:] = [entry("cf_clearance", "old"), entry(".ASPXAUTH", "secret-login", "www.publi24.ro")]
     acct.routes[("GET", "/pagini-personale")] = CHALLENGE
     code, out = acct("my-ads")
-    assert (code, out["error"]["code"]) == (5, "blocked") and len(own_ads(acct)) == 1
+    assert (code, out["error"]["code"], out["error"]["next_step"]) == (5, "blocked", account.RELOGIN) and len(own_ads(acct)) == 1
     state = clock(tmp_path)
     assert state["reason"] == "challenge" and 21000 < state["until"] - time.time() <= 21600
     n = len(acct.seen)

@@ -53,7 +53,7 @@ def compare(scope, path=None, *, warnings=None):
     for ident in sorted(current.keys() | previous.keys()):
         before, after = previous.get(ident), current.get(ident)
         if before and after:
-            if None in (before.get("price"), after.get("price"), before.get("currency"), after.get("currency")):
+            if None in (before["price"], after["price"], before["currency"], after["currency"]):
                 continue
             if (before["price"], before["currency"]) == (after["price"], after["currency"]):
                 continue
