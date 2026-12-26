@@ -502,6 +502,15 @@ def test_flag_parser_command_contract(command, positionals, flags, values, capsy
     assert f"usage: publi24 {command}" in capsys.readouterr().out
 
 
+@pytest.mark.parametrize("name", ["--kind", "--property", "--estate", "--category"])
+def test_search_takes_the_sibling_tools_names(run, name):
+    code, value = run("search", name, "house", "--transaction", "rent", "--count", "40", "--dry-run", "--json")
+    assert (code, value["data"]["estimated_requests"]) == (0, 2)
+    args = cli.parser().parse_args(["diff", name, "house"])
+    assert args.kind == "houses" and "/de-vanzare/case/" in cli.query(args)[0]
+    assert cli.parser().parse_args(["search", "--all-pages"]).all is True
+
+
 @pytest.mark.parametrize("argv", [
     [], ["--j", "doctor"], ["search", "--j"], ["search", "--limit", "1", "--all"],
     ["search", "--min-price", "nonsense"], ["search", "--min-price", "nan"],

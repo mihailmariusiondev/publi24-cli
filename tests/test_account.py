@@ -452,6 +452,7 @@ def test_photo_remove_and_order(acct):
     code, out = acct("photo-remove", GUID, "11")
     assert code == 0 and out["data"]["request"]["method"] == "DELETE" and sent(acct) == []
     assert acct("photo-remove", GUID, "99")[1]["outcome"] == "not_found"
+    assert acct("photo-remove", GUID, "11", "--confirm", "--dry-run")[1]["outcome"] == "preview" and sent(acct) == []
     assert acct("photo-remove", GUID, "11", "--confirm")[0] == 0 and sent(acct)[0]["url"].endswith("/DeletePicture/11")
     code, out = acct("photo-order", GUID, "--order", "12,11")
     assert out["data"]["request"]["body"] == '{"pictureIds":[12,11]}'

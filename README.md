@@ -323,39 +323,41 @@ usage: publi24 counters [-h] [--json]
 **`reply`** — Preview or send a message in an existing conversation (needs --confirm to send).
 
 ```text
-usage: publi24 reply [-h] [--json] [--confirm] --ad AD --title TITLE --text TEXT inbox_id
+usage: publi24 reply [-h] [--json] [--confirm] [--dry-run] --ad AD --title TITLE --text TEXT
+       inbox_id
 ```
 
 **`edit-ad`** — Preview or apply a new price and/or description on an own ad (needs --confirm to send).
 
 ```text
-usage: publi24 edit-ad [-h] [--json] [--confirm] [--price PRICE] [--description DESCRIPTION |
-       --description-file DESCRIPTION_FILE] ad_id
+usage: publi24 edit-ad [-h] [--json] [--confirm] [--dry-run] [--price PRICE] [--description
+       DESCRIPTION | --description-file DESCRIPTION_FILE] ad_id
 ```
 
 **`ad-action`** — Preview or apply deactivate, activate, remove or auto-renew on an own ad (needs --confirm to send).
 
 ```text
-usage: publi24 ad-action [-h] [--json] [--confirm] [--reason {S-a realizat prin Publi24,S-a
-       realizat prin alt portal,Alt motiv}] ad_id {deactivate,activate,remove,auto-renew}
+usage: publi24 ad-action [-h] [--json] [--confirm] [--dry-run] [--reason {S-a realizat prin
+       Publi24,S-a realizat prin alt portal,Alt motiv}] ad_id
+       {deactivate,activate,remove,auto-renew}
 ```
 
 **`photo-add`** — Preview or upload one photo to an own ad (needs --confirm to send).
 
 ```text
-usage: publi24 photo-add [-h] [--json] [--confirm] ad_id file
+usage: publi24 photo-add [-h] [--json] [--confirm] [--dry-run] ad_id file
 ```
 
 **`photo-remove`** — Preview or delete one photo of an own ad (needs --confirm to send).
 
 ```text
-usage: publi24 photo-remove [-h] [--json] [--confirm] ad_id picture_id
+usage: publi24 photo-remove [-h] [--json] [--confirm] [--dry-run] ad_id picture_id
 ```
 
 **`photo-order`** — Preview or set the photo order of an own ad (needs --confirm to send).
 
 ```text
-usage: publi24 photo-order [-h] [--json] [--confirm] --order ORDER ad_id
+usage: publi24 photo-order [-h] [--json] [--confirm] [--dry-run] --order ORDER ad_id
 ```
 
 <!-- cli-help:end -->

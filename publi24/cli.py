@@ -94,6 +94,10 @@ def positive(value):
     return parsed
 
 
+def kind(value):
+    return {"apartment": "apartments", "house": "houses"}.get(value, value)
+
+
 def guid(value):
     if not re.fullmatch(account.GUID, value):
         raise argparse.ArgumentTypeError("expected an ad id like the one my-ads prints")
@@ -171,8 +175,8 @@ def parser():
             policy.add_argument("--strict-drift", action="store_true",
                                 help="Exit 4 on optional field warnings as well.")
         if name in {"search", "snapshot", "diff"}:
-            command.add_argument("--deal", choices=DEALS, default="sale", help="Transaction type (default: sale).")
-            command.add_argument("--kind", choices=KINDS, default="apartments", help="Property type (default: apartments).")
+            command.add_argument("--deal", "--transaction", choices=DEALS, default="sale", help="Transaction type (default: sale).")
+            command.add_argument("--kind", "--property", "--estate", "--category", type=kind, choices=KINDS, default="apartments", help="Property type (default: apartments).")
             command.add_argument("--county", help="Romanian county (judet) name or URL slug; optional with a town --city.")
             command.add_argument("--city", help="Locality name or URL slug. A town (municipiu/oras) finds its own county; "
                                                 "a village or commune needs --county.")
@@ -186,8 +190,8 @@ def parser():
             command.add_argument("--seller", choices=("private", "agency"), help="Person or company as categorized by the site.")
         if name == "search":
             limit = command.add_mutually_exclusive_group()
-            limit.add_argument("--limit", type=positive, help="Maximum returned rows (default: 20).")
-            limit.add_argument("--all", action="store_true", help="Make extra requests through the last page. Use only when every result is requested.")
+            limit.add_argument("--limit", "--amount", "--count", "--max", type=positive, help="Maximum returned rows (default: 20).")
+            limit.add_argument("--all", "--all-pages", action="store_true", help="Make extra requests through the last page. Use only when every result is requested.")
             command.add_argument("--cursor", type=pagination, help="Resume from next_cursor.")
             command.add_argument("--sort", choices=tuple(SORTS), help="Publi24's own order (default: the site's, newest first).")
         if name in {"search", "snapshot"}:
@@ -200,6 +204,7 @@ def parser():
             command.add_argument("id", help="Listing ID from search or detail.")
         if name in WRITES:
             command.add_argument("--confirm", action="store_true", help="Send the request. Without it only a preview is shown.")
+            command.add_argument("--dry-run", action="store_true", help="Only the preview, even with --confirm.")
         if name == "ad-action":
             command.add_argument("--reason", choices=account.DEACTIVATE_REASONS, default=account.DEACTIVATE_REASONS[2],
                                  help="Why a deactivation happens (the site asks; default: Alt motiv).")
@@ -540,7 +545,7 @@ def account_command(client, args, warnings):
         plan = account.order_plan(client, args.ad_id, args.order)
     if plan is None:
         return {"rows": []}, "not_found"
-    return (account.send(client, plan), "ok") if args.confirm else (account.preview(plan), "preview")
+    return (account.send(client, plan), "ok") if args.confirm and not args.dry_run else (account.preview(plan), "preview")
 
 
 def export(rows, output_format, stream):
