@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare what the CLI says of live pages with a second, independent parser: search cards and one listing."""
+"""Compare what the CLI says of live pages with a second, independent parser: search cards, one listing, robots.txt."""
 import json
 import os
 from pathlib import Path
@@ -9,7 +9,7 @@ from urllib.parse import urljoin
 
 from bs4 import BeautifulSoup
 
-from publi24.http import Client, ORIGIN, read_json
+from publi24.http import Client, ORIGIN, ROBOTS, read_json
 
 PLACES = ("Predeal", "Sinaia", "Azuga", "Bușteni", "Râșnov")
 
@@ -65,6 +65,18 @@ def fields(actual, expected, prefix, mismatches):
     return count
 
 
+def website_rules(body):
+    lines = [line.split("#", 1)[0].strip() for line in body.splitlines()]
+    rules = []
+    for line in lines[lines.index("User-agent: *") + 1:]:
+        if line.lower().startswith("user-agent:"):
+            break
+        if line.startswith(("Allow:", "Disallow:")):
+            directive, _, value = line.partition(":")
+            rules.append({"path": value.strip(), "allowed": directive == "Allow"})
+    return rules
+
+
 def main():
     client = Client(300)
     mismatches, count, target = [], 0, None
@@ -90,6 +102,8 @@ def main():
         raise RuntimeError("No live listing was discovered")
     row = run_cli("detail", target, "--fresh")["rows"][0]
     count += fields(row, website_detail(page(target), target), target, mismatches)
+    robots = run_cli("doctor", "--live")["robots"]
+    count += fields(robots, {"rules": website_rules(read_json(client.cached(ROBOTS))["body"])}, "robots", mismatches)
     print(json.dumps({"fields": count, "mismatches": mismatches}, ensure_ascii=False, indent=2))
     return int(bool(mismatches))
 
