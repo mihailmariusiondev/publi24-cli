@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 import fcntl
 import hashlib
-from http.client import HTTPException
+from http.client import HTTPException, IncompleteRead
 import json
 import os
 from pathlib import Path
@@ -170,7 +170,12 @@ def get(url):
     except HTTPError as exc:
         response = exc
     with closing(response):
-        return response.code, response.headers, response.read(10_000_001)
+        try:
+            return response.code, response.headers, response.read(10_000_001)
+        except IncompleteRead as exc:
+            if response.code not in (403, 429):
+                raise
+            return response.code, response.headers, exc.partial  # a block whose page is cut is still a block
 
 
 def is_challenge(headers, raw):

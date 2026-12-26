@@ -216,6 +216,22 @@ def test_a_body_cut_half_way_is_a_retryable_connection_failure(run, monkeypatch)
     assert (code, value["error"]["code"], value["error"]["retryable"]) == (4, "upstream", True)
 
 
+@pytest.mark.parametrize("status", [403, 429])
+def test_a_block_whose_page_is_cut_is_still_a_block(run, monkeypatch, status):
+    run.replies[DETAIL] = (status, {}, "half")
+    opener = type(http.build_opener())
+    real = opener.open
+
+    def cut(self, request, timeout):
+        response = real(self, request, timeout)
+        if response.code == status:
+            response.read = lambda limit: (_ for _ in ()).throw(IncompleteRead(b"half"))
+        return response
+    monkeypatch.setattr(opener, "open", cut)
+    assert run("detail", DETAIL, "--json")[0] == 5
+    assert run("doctor", "--json")[1]["data"]["clock"]["until"] > 0
+
+
 def test_detail_reads_grouped_thousands_in_areas(run):
     body = cli.fixture("detail")["body"].replace('"additionalProperty":[{"name":"Numar bai","value":"1"}]',
         '"additionalProperty":[{"name":"Suprafata teren","value":"1.200 m²"}]')
