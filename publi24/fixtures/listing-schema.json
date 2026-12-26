@@ -253,12 +253,6 @@
             "string"
           ]
         },
-        "site_price_history": {
-          "type": [
-            "array",
-            "null"
-          ]
-        },
         "source_url": {
           "type": [
             "string"
@@ -594,12 +588,6 @@
           "type": [
             "null",
             "string"
-          ]
-        },
-        "site_price_history": {
-          "type": [
-            "array",
-            "null"
           ]
         },
         "source_url": {

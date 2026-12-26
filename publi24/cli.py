@@ -398,7 +398,7 @@ def doctor(client, config_path, settings, live):
     return {"tool_version": VERSION, "python_version": sys.version.split()[0],
             "config_path": str(config_path), "config_names": sorted(settings),
             "supported_config_names": list(SETTINGS), "secret_names": [],
-            "auth_source": "chrome-cookies" if account.status(client)["cookie_names"] else "none",
+            "auth_source": "chrome-cookies" if account.status()["cookie_names"] else "none",
             "cache_path": str(client.cache), "state_path": str(client.state),
             "history_path": str(history.database()), "max_age_seconds": client.max_age,
             "robots": client.robots_status(), "clock": read_json(client.clock), "exit_codes": EXIT}
@@ -512,7 +512,7 @@ def account_command(client, args, warnings):
     if name == "auth-import":
         return account.import_session(client), "ok"
     if name == "auth-status":
-        return account.status(client), "ok"
+        return account.status(), "ok"
     if name in account.ONE:
         return account.read_one(client, name), "ok"
     if name in account.PAGED:

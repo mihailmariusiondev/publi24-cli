@@ -139,10 +139,10 @@ def import_session(client):
     cookies, ads = files()
     save_jar(cookies, fresh)
     ads.unlink(missing_ok=True)  # the saved account is whoever Chrome holds now
-    return status(client)
+    return status()
 
 
-def status(client):
+def status():
     cookies = files()[0]
     entries = read_jar(cookies)
     if not entries:
@@ -211,7 +211,7 @@ def page(client, path):
     if code == 404:
         return None
     if code != 200:
-        raise Failure(4, f"Unexpected Publi24 response (HTTP {code})", retryable=code >= 500)
+        raise Failure(4, f"Unexpected Publi24 response (HTTP {code})")
     return body
 
 
@@ -270,7 +270,7 @@ def stats(client, ad, days):
     if code in (400, 404):
         return None
     if code != 200:
-        raise Failure(4, f"Unexpected Publi24 response (HTTP {code})", retryable=code >= 500)
+        raise Failure(4, f"Unexpected Publi24 response (HTTP {code})")
     try:
         data = json.loads(body)
         series = {key: {d["date"]: d["count"] for d in data[key + "Hits"]}
@@ -536,11 +536,11 @@ ONE = {  # command -> (path, headers): one object
     "billing-addresses": ("/mapi/Payment/BillingAddresses", API2), "cards": ("/mapi/Payment/MyPaymentCards", API),
     "courier-ads": ("/mapi/Delivery/ArticlesForCurier", API2),
 }
-PAGED = {  # command -> (path, page param, size param, rows key, total reader)
-    "notifications": ("/mapi/notification/List", "page", "pageSize", "items", {"hideRead": "false"}),
-    "saved-searches": ("/mapi/SearchAgents", "page", "pageSize", "items", {"useSingleSelect": "false"}),
-    "followed-users": ("/mapi/FollowUsers/FollowedUsers", "page", "size", "items", {}),
-    "transactions": ("/mapi/Credit/Transactions", "pag", "size", "items", {"from": "2017-04-01", "productType": ""}),
+PAGED = {  # command -> (path, page param, size param, fixed parameters)
+    "notifications": ("/mapi/notification/List", "page", "pageSize", {"hideRead": "false"}),
+    "saved-searches": ("/mapi/SearchAgents", "page", "pageSize", {"useSingleSelect": "false"}),
+    "followed-users": ("/mapi/FollowUsers/FollowedUsers", "page", "size", {}),
+    "transactions": ("/mapi/Credit/Transactions", "pag", "size", {"from": "2017-04-01", "productType": ""}),
 }
 COUNTERS = (("ads", "/MyArticles/GetMyArticlesCount"), ("messages", "/Inbox/GetTotalMessagesCount"),
             ("notifications", "/Notifications/GetUnreadCount"), ("auto_reposts", "/mapi/AutomaticReposts/GetActiveAutomaticRepostsCount"),
@@ -552,7 +552,7 @@ def json_get(client, path, headers, what):
     if code == 204:  # an empty list can come as «no content»
         return {}
     if code != 200:
-        raise Failure(4, f"Unexpected Publi24 response for {what} (HTTP {code})", retryable=code >= 500)
+        raise Failure(4, f"Unexpected Publi24 response for {what} (HTTP {code})")
     try:
         return json.loads(body)
     except ValueError:
@@ -566,17 +566,17 @@ def read_one(client, name):
 
 
 def read_paged(client, name, page_no, size):
-    path, page_key, size_key, rows_key, extra = PAGED[name]
+    path, page_key, size_key, extra = PAGED[name]
     query = {**extra, page_key: page_no, size_key: size}
     if name == "transactions":
         query["to"] = time.strftime("%Y-%m-%d", time.gmtime())
     data = json_get(client, path + "?" + urlencode(query), API, name)
-    if not isinstance(data, dict) or data and rows_key not in data:  # {} is the 204 of an empty list
-        raise Failure(4, f"{name}: the answer has no {rows_key}", "drift")
+    if not isinstance(data, dict) or data and "items" not in data:  # {} is the 204 of an empty list
+        raise Failure(4, f"{name}: the answer has no items", "drift")
     paging = data.get("paging") or data.get("pagingInfo") or {}
     total = paging.get("totalCount", paging.get("totalItems"))
     pages = paging.get("pageCount", paging.get("totalPages"))
-    rows = data.get(rows_key, [])
+    rows = data.get("items", [])
     return {"rows": rows, "page": page_no, "total": len(rows) if total is None else total, "next_cursor": page_no + 1 if pages and page_no < pages else None,
             "truncated": bool(pages and page_no < pages)}
 

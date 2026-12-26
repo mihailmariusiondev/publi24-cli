@@ -118,7 +118,7 @@ def row(product, source, url, warnings=None):
         "created_at_estimate": None, "valid_from_local": None, "listing_date_text": None,
         "refreshed_at_local": None, "modified_at": product.get("dateModified"),
         "auto_reposted": None, "ad_number": None, "views": None,
-        "previous_price": None, "site_price_history": None,
+        "previous_price": None,
         "photo_urls": list(dict.fromkeys(url for url in urls if url)), "photo_count": None,
         "attributes": {}, "partner_url": None, "promoted": None,
     }

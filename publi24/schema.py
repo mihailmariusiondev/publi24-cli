@@ -35,9 +35,7 @@ def validate(row, kind, warnings=None, *, shapes=SHAPES):
         if required:
             if value is None or not valid:
                 raise Failure(4, f"{path} is missing or malformed", "drift")
-        elif not valid or value is None or value in ("", [], {}) or (
-            isinstance(value, str) and not value.strip()
-        ):
+        elif not valid or value in (None, [], {}) or isinstance(value, str) and not value.strip():
             warn(warnings, path)
             if not valid and field in row:
                 row[field] = None
