@@ -123,8 +123,6 @@ Use `--strict-drift` when you need optional-field warnings to fail the command.
 
 Run `publi24 COMMAND --help` for flag descriptions.
 
-<!-- cli-help:start -->
-
 ```text
 usage: publi24 [-h] [--version] [--json]
        {search,detail,snapshot,diff,history,doctor,drift,raw,selftest,auth-import,auth-status,my-ads,ad,stats,inbox,profile,phones,notification-settings,credits,loyalty,missions,billing-addresses,cards,courier-ads,notifications,saved-searches,followed-users,transactions,counters,reply,edit-ad,ad-action,photo-add,photo-remove,photo-order}
@@ -360,17 +358,13 @@ usage: publi24 photo-remove [-h] [--json] [--confirm] [--dry-run] ad_id picture_
 usage: publi24 photo-order [-h] [--json] [--confirm] [--dry-run] --order ORDER ad_id
 ```
 
-<!-- cli-help:end -->
-
 ## Development
 
 ```sh
 uv sync --locked
 uv run --locked pytest
-uv run --locked python scripts/command-inventory.py --check
 ```
 
-Update this command reference with `uv run --locked python scripts/command-inventory.py`.
 The test suite disables sockets and uses synthetic fixtures. For a paced smoke
 test against public pages, run `publi24 selftest --live`.
 

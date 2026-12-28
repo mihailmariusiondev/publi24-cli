@@ -7,7 +7,6 @@ Skill: `skill/SKILL.md`
 |------|---------|
 | Test | `uv sync --locked --python 3.12 && uv run --locked pytest` |
 | Test one | `uv run --locked pytest tests/test_publi24.py -k <name>` |
-| README command table | `uv run --locked python scripts/command-inventory.py` (`--check` is what CI runs) |
 | Build | `uv build` |
 
 ## Runtime
@@ -18,4 +17,4 @@ Skill: `skill/SKILL.md`
 - `PUBLI24_MAX_AGE`, `_MIN_INTERVAL`, `_CHROME_PROFILE`, `_USER_AGENT`: environment first, then `${XDG_CONFIG_HOME:-~/.config}/publi24/config`. Cache, state and history use the other XDG dirs under `publi24/`.
 - Public reads are GETs, robots.txt obeyed for every route, anonymous until `auth-import` saves a session; then they go through `account.send_saved` (the site needs a session for them); exit 5 means blocked, stop and honor the cooldown.
 - `publi24/account.py` is the only authenticated code, on `cli-session`: the session is Chrome's publi24.ro cookies (`auth-import`; `${XDG_DATA_HOME}/publi24/cookies.json`, 0600) sent with that Chrome's headers, through the public reads' lock, `clock.json` and cooldown. A logged-out GET refreshes the session from Chrome once and repeats once, only if Chrome's own-ads page shares an ad id with `ads.json` (the ids `my-ads` saw; no cookie carries an account id); a write is never repeated; no newer session in Chrome means the cooldown, exit 5. `auth-import` is also the deliberate account switch. `publi24/editform.py` replays the edit page's `$('#id').val()` script to rebuild the browser's form submission. Writes preview unless `--confirm`; never send one to test.
-- `--live` (doctor, drift, selftest) and `scripts/differential.py` hit the real site: by hand or a scheduled health probe only.
+- `--live` (doctor, drift, selftest) hits the real site: by hand or a scheduled health probe only.
