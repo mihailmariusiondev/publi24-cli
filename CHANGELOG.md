@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A cooldown started by a challenge or a 403 names its request (`challenge at GET /path`), also in the later commands it stops.
 - A 403 or 429 whose page is cut half-way also stops an anonymous read and starts the cool-down (it was a retryable connection failure).
 - `detail` reads "1.234" views as 1234 (it gave 1.234).
 - `search`, `snapshot` and `diff` take the sibling tools' names too: `--property`, `--estate`, `--category` and the singular values for `--kind`, `--transaction` for `--deal`; `search` takes `--amount`, `--count`, `--max` and `--all-pages`. They were usage errors.

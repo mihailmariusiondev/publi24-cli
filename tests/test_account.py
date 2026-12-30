@@ -509,7 +509,7 @@ def test_the_same_cookies_in_chrome_mean_a_cooldown_and_no_repeat(acct, tmp_path
     code, out = acct("my-ads")
     assert (code, out["error"]["code"], out["error"]["next_step"]) == (5, "blocked", account.RELOGIN) and len(own_ads(acct)) == 1
     state = clock(tmp_path)
-    assert state["reason"] == "challenge" and 21000 < state["until"] - time.time() <= 21600
+    assert state["reason"].startswith("challenge at GET /") and 21000 < state["until"] - time.time() <= 21600
     n = len(acct.seen)
     assert acct("my-ads")[0] == 5 and len(acct.seen) == n  # refused locally during the cooldown
 
@@ -519,7 +519,7 @@ def test_a_write_is_never_repeated(acct, tmp_path):
     acct.chrome[:] = [entry("cf_clearance", "new")]
     code, out = acct("edit-ad", GUID, "--price", "1", "--confirm")
     unconfirmed(code, out, f"publi24 ad {GUID}")
-    assert len(sent(acct)) == 1 and clock(tmp_path)["reason"] == "challenge"
+    assert len(sent(acct)) == 1 and clock(tmp_path)["reason"].startswith("challenge at POST /")
     os.unlink(tmp_path / "state" / "publi24" / "clock.json")
     edit_routes(acct, post=LOGGED_OUT)
     acct.chrome[:] = [entry(".ASPXAUTH", "newer-login", "www.publi24.ro")]
@@ -667,7 +667,7 @@ def test_a_challenged_public_read_cools_down_once_chrome_has_nothing_newer(acct,
     acct.chrome[:] = [entry("cf_clearance", "old"), entry(".ASPXAUTH", "secret-login", "www.publi24.ro")]
     acct.routes[("GET", search.split("publi24.ro", 1)[1])] = CHALLENGE
     code, out = acct("search", "--county", "Brașov", "--city", "Brașov")
-    assert (code, out["error"]["code"]) == (5, "blocked") and clock(tmp_path)["reason"] == "challenge"
+    assert (code, out["error"]["code"]) == (5, "blocked") and clock(tmp_path)["reason"].startswith("challenge at GET /")
 
 
 def test_a_confirmed_write_clears_cached_pages_so_the_read_back_is_live(acct):

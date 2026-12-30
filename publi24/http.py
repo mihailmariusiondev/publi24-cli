@@ -178,6 +178,11 @@ def get(url):
             return response.code, response.headers, exc.partial  # a block whose page is cut is still a block
 
 
+def met(reason, method, url):
+    """The stop with the request that met it: every later command of the cooldown says it, whoever ran the first one."""
+    return f"{reason} at {method} {urlsplit(url).path}"
+
+
 def is_challenge(headers, raw):
     """The site's challenge page (header or page marker); the same test for public reads and own-account calls."""
     sample = raw[:24000].lower()
@@ -225,7 +230,7 @@ class Client:
             if clock.get("until", 0) > time.time():
                 if clock.get("reason", "").startswith("HTTP 5"):
                     raise Failure(4, "Site backoff until " + stamp(clock["until"]), retryable=True)
-                raise Failure(5, "Site cooldown until " + stamp(clock["until"]))
+                raise Failure(5, f"Site cooldown until {stamp(clock['until'])} ({clock.get('reason') or 'blocked'})")
             yield clock
 
     def exchange(self, clock, url):
@@ -252,7 +257,7 @@ class Client:
         challenge = is_challenge(headers, raw)
         if status in (403, 429) or challenge:
             clock["until"] = max(time.time() + 60, retry_until(headers, 3600 if status == 429 else 21600))
-            clock["reason"] = "challenge" if challenge else f"HTTP {status}"
+            clock["reason"] = met("challenge" if challenge else f"HTTP {status}", "GET", url)
             atomic_json(self.clock, clock)
             raise Failure(5, f"{clock['reason']}. Site cooldown until {stamp(clock['until'])}")
         if status == 401:

@@ -17,7 +17,7 @@ from bs4 import BeautifulSoup
 from cli_session import Blocked, LoggedOut, Pacer, Reply, Session, chrome_cookies, chrome_major, jar_from_entries, read_jar, renew_from_chrome, save_jar, user_agent
 
 from . import editform, listings
-from .http import ORIGIN, Failure, config, is_challenge, stamp, xdg
+from .http import ORIGIN, Failure, config, is_challenge, met, stamp, xdg
 
 GUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 ROUTES = {  # method -> allowed own-account paths
@@ -157,13 +157,13 @@ def status():
             "user_agent": headers_for()["User-Agent"]}
 
 
-def stopped(site, stop):
+def stopped(site, stop, method, url):
     """The Failure for a cli-session stop. A challenge Chrome could not renew starts the cooldown here (6 h unless the site says otherwise)."""
     reply = stop.reply
     if isinstance(stop, Blocked):
         return Failure(5, f"{stop.verdict}. Site cooldown until " + stamp(site.pacer.state()["until"]))
     if reply is not None and (is_challenge(reply.headers, reply.body) or reply.status == 403):
-        reason = "challenge" if is_challenge(reply.headers, reply.body) else "HTTP 403"
+        reason = met("challenge" if is_challenge(reply.headers, reply.body) else "HTTP 403", method, url)
         site.pacer.halt(reason, reply.headers.get("retry-after") or 21600)
         return Failure(5, f"{reason}. Site cooldown until " + stamp(site.pacer.state()["until"]))
     if site.refused:
@@ -195,7 +195,7 @@ def send_saved(client, method, url, data=None, headers=None, write=None):
     try:
         reply = site.request(method, url, headers_for(headers), data, idempotent=False if write else None)
     except (Blocked, LoggedOut) as stop:
-        failure = stopped(site, stop)
+        failure = stopped(site, stop, method, url)
         failure.write_happened = stop.write_happened  # "unknown" for a write answered 403, 429 or with a challenge; a running cooldown sent nothing
         raise failure from None
     except OSError as exc:
