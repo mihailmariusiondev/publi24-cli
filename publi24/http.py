@@ -19,7 +19,8 @@ from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_ope
 from importlib.metadata import version
 
 from cli_session import require_installed
-from cli_session.pacing import Count
+from cli_session import Busy
+from cli_session.pacing import Count, seconds_to_room
 
 ORIGIN = "https://www.publi24.ro"
 ROBOTS = ORIGIN + "/robots.txt"
@@ -55,6 +56,35 @@ def config():
             if sep and key.strip() in SETTINGS:
                 values[key.strip()] = value.strip().strip("\"'")
     return path, {**values, **{key: os.environ[key] for key in SETTINGS if key in os.environ}}
+
+PATIENCE = 150  # a caller gives a command 180 s: a wait for room in the count ends before that, as «busy»
+
+
+def busy(until):
+    return Failure(5, f"busy: the request count of Publi24 is at its limit; nothing was sent. Try again after {stamp(until)}", "busy", retryable=True)
+
+
+def wait_for_room():
+    """Waits, with no lock held, until the shared count has room for a request; adds nothing. Raises busy when that is over PATIENCE away."""
+    count, deadline = Count("publi24"), time.time() + PATIENCE
+    while True:
+        caps, weights = count.figures()
+        now = time.time()
+        spent = [row for row in count.spent() if row[0] <= now]
+        delay = max((seconds_to_room(spent, now, window, cap, weights.get("request", 1)) for window, cap in caps.items()), default=0)
+        if not delay:
+            return
+        if now + delay > deadline:
+            raise busy(now + delay)
+        time.sleep(min(delay, 60))
+
+
+def count_request():
+    """Adds one request to the shared count. Room was waited for before the lock."""
+    try:
+        Count("publi24").take(deadline=time.time() + 5)
+    except Busy as exc:
+        raise busy(exc.until) from None
 
 
 def stamp(timestamp=None):
@@ -247,7 +277,7 @@ class Client:
             time.sleep(delay - elapsed)
         atomic_json(self.clock, {"last": time.time()})
         try:
-            Count("publi24").take()
+            count_request()
             self.requests += 1
             status, headers, raw = get(url)
         except (OSError, HTTPException) as exc:  # a body cut half-way is an HTTPException
@@ -271,6 +301,13 @@ class Client:
             raise Failure(4, f"HTTP {status}. Site backoff until " + stamp(clock["until"]), retryable=True)
         return status, headers, raw, sample
 
+    def stored(self, url, entry, force):
+        """The cached answer of `url` while it may still be used, else None."""
+        if force or self.fresh or self.max_age <= 0:
+            return None
+        cached = read_json(entry)
+        return cached if cached and time.time() - cached["time"] <= (86400 if url == ROBOTS else self.max_age) else None
+
     def fetch(self, url, *, force=False):
         checked(url)
         if url != ROBOTS:
@@ -278,13 +315,13 @@ class Client:
                 self.policy = Robots(self.fetch(ROBOTS)["body"])
             if not self.policy.allows(url):
                 raise Failure(5, "robots.txt disallows this route", "robots_denied")
+        entry = self.cached(url)
+        if not self.stored(url, entry, force):
+            wait_for_room()
         with self.gate() as clock:
-            entry = self.cached(url)
-            if not (force or self.fresh) and self.max_age > 0:
-                cached = read_json(entry)
-                if cached and time.time() - cached["time"] <= (86400 if url == ROBOTS else self.max_age):
-                    self.cache_hits += 1
-                    return cached
+            if cached := self.stored(url, entry, force):
+                self.cache_hits += 1
+                return cached
             status, headers, raw, sample = self.exchange(clock, url)
             if status not in (200, 404, 410) or len(raw) > 10_000_000:
                 raise Failure(4, f"Unexpected Publi24 response (HTTP {status})",
@@ -303,5 +340,6 @@ class Client:
             self.policy = Robots(self.fetch(ROBOTS)["body"])
         if not self.policy.allows(url):
             raise Failure(5, "robots.txt disallows this route", "robots_denied")
+        wait_for_room()
         with self.gate():
             return run()

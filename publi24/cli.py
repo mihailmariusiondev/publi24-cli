@@ -683,7 +683,7 @@ def main(argv=None, *, min_interval=0, history_path=None, client_type=Client):
             data = None
         if exit_code == 5 and args.command in ACCOUNT:
             next_step = account.RELOGIN
-        error = {"code": exc.kind, "message": message, "retryable": exc.retryable,
+        error = {"code": exc.kind, **({"reason": "busy"} if exc.kind == "busy" else {}), "message": message, "retryable": exc.retryable,
                  "write_happened": exc.write_happened, "next_step": exc.next_step or next_step}
     if client:
         data = {"requests": client.requests, "cache_hits": client.cache_hits, **(data or {})}

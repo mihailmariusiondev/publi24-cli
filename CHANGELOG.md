@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A full count is waited for up to 150 s with no lock held; past that the command ends with `busy` (exit 5, `error.reason` «busy»), nothing sent. It waited without limit, holding the lock.
 - Every request is added to the shared count of the site (`cli_session.pacing.Count`), with cli-session 0.2.0.
 - An unreadable list of the account's ad ids is an error: it was read as empty, and then any account's Chrome login would pass a renewal.
 - A cooldown started by a challenge or a 403 names its request (`challenge at GET /path`), also in the later commands it stops.

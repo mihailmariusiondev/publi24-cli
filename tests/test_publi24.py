@@ -67,7 +67,7 @@ def run(tmp_path, monkeypatch, capsys):
         assert value["exit_code"] == code
         if code:
             assert value["ok"] is False
-            assert set(value["error"]) == {"code", "message", "retryable", "write_happened", "next_step"}
+            assert set(value["error"]) - {"reason"} == {"code", "message", "retryable", "write_happened", "next_step"}
             assert value["error"]["write_happened"] is False
         else:
             assert value["ok"] and value["error"] is None
@@ -839,3 +839,29 @@ def test_truncated_snapshot_is_not_saved(run):
     assert len(run.calls) == 200 and data["truncated"] and data["next_cursor"] and data["snapshot_id"] is None
     assert "not saved" in data["warnings"][-1]
     assert run("diff", "--city", "Brasov", "--json")[1]["outcome"] == "insufficient_snapshots"
+
+
+def test_a_full_count_says_busy_in_reason_and_waits_without_the_lock(run, monkeypatch, tmp_path):
+    import fcntl
+
+    from cli_session import pacing
+
+    assert run("detail", DETAIL, "--json")[0] == 0
+    asked = len(run.calls)
+    pacing.CAPS.write_text(json.dumps({"publi24": {"hour": 1}}))
+    code, out = run("detail", DETAIL, "--fresh", "--json")
+    assert (code, out["error"]["code"], out["error"]["reason"], len(run.calls)) == (5, "busy", "busy", asked)
+
+    waited = []
+
+    def nap(seconds):  # room appears during the wait: the lock must be free meanwhile
+        if not waited:
+            lock = next(tmp_path.rglob("http.lock"))
+            with lock.open("a") as f:
+                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            pacing.CAPS.write_text("{}")
+        waited.append(seconds)
+
+    pacing.CAPS.write_text(json.dumps({"publi24": {"30s": 1}}))
+    monkeypatch.setattr(http.time, "sleep", nap)
+    assert run("detail", DETAIL, "--fresh", "--json")[0] == 0 and waited and len(run.calls) == asked + 2  # --fresh asks for robots.txt again

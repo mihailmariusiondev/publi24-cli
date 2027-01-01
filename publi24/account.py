@@ -111,7 +111,7 @@ def session(client):
     delay = max(client.min_interval, client.policy.delay if client.policy else 0)
 
     def same_account(_saved, fresh):
-        Count("publi24").take()  # a request outside the pacer's turn
+        Count("publi24").take(over_cap=True)  # a check inside the pacer's turn, which cannot wait there
         try:
             status, headers, body = site.send(jar_from_entries(fresh), "GET", ORIGIN + "/pagini-personale", headers_for())
         except OSError:
