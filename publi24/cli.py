@@ -115,8 +115,25 @@ def pagination(value):
     return tuple(int(part) for part in value.split(":"))
 
 
+NOTES = r"""Using it:
+- `doctor --json` first: paths, config names, cached robots policy, cool-down. Public commands need no account. Keep runs sequential and small; exit 5: stop and look at doctor.
+- `search --city Brașov --rooms 2 --limit 10 --json` (a town finds its county; a village needs --county; --fields title,price). A run has a request cap (higher with --all and for snapshot, detail pages included): truncated with next_cursor, pass it to --cursor. --dry-run prints the estimate. Use --details only when needed (without it a rooms or surface filter skips cards that omit the value).
+- `diff` takes the snapshot's filters; `history` takes a listing ID and reads local observations. valid_from_local is the site's "Valabil din"; created_at_estimate is inferred from the ad number; snapshot prices are those seen when taken.
+- `drift` checks fixtures offline, --live only when one live page is worth it. `selftest` offline, --live a paced public read. Missing or malformed optional fields warn (--soft-drift); --strict-drift fails on them; a required field failure names command and field.
+- olx, storia and imobiliare take the same --city, --deal, --kind, --limit and --max-price; there add --currency EUR, only publi24 defaults to it.
+
+Your account:
+- `auth-import` first (reads the cookie file of a logged-in Chrome profile, starts no browser), then `auth-status` offline; later logins are read again by themselves.
+- `my-ads` (--list inactive|waiting|rejected): its id goes to ad, stats --days N, edit-ad and the photo-* commands; its public_id to `inbox --ad` and `reply --ad`. `ad ID` holds the photo list (there is no photo-list). docs/COVERAGE.md lists every site page and what has no command. Reading the messages inside one conversation is not implemented.
+- Every write prints the exact request and sends only with --confirm: show the preview to the user first. `edit-ad` takes --price and --description or --description-file; with --confirm it reads the form back (verified; exit 6 when it cannot). Check a write with `detail URL --fresh`.
+- A block (403, 429, challenge) answering a confirmed write is exit 6: it may have been applied, read it back after the cool-down. Exit 5 on an account command: stop, open publi24.ro once in that Chrome; the CLI re-reads the cookies after the cool-down. Exit 3: the login ended or Chrome holds another account: log in again there (auth-import switches accounts on purpose).
+
+Errors and scripts:
+- Read ok, outcome, exit_code and next_step, not the message text. Exit 6: run the check in next_step, never resend first. In a pipe use `set -o pipefail`; never `| head -c` the JSON: use jq or --limit."""
+
+
 def parser():
-    p = Parser(prog="publi24", description="Read public real-estate listings and compare local observations.")
+    p = Parser(prog="publi24", description="Read public real-estate listings and compare local observations.", formatter_class=argparse.RawDescriptionHelpFormatter, epilog=NOTES)
     p.add_argument("--version", action="version", version=VERSION)
     p.add_argument("--json", action="store_true", help="Emit one JSON envelope. Accepted before or after the command.")
     sub = p.add_subparsers(dest="command", required=True)
