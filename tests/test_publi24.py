@@ -131,6 +131,14 @@ def test_search_pagination_and_cursor(run):
     assert run.calls == [http.ROBOTS, SEARCH, SEARCH + "?pag=2"]
 
 
+@pytest.mark.parametrize("flags, place", [(("--county", "Brașov"), "brasov/"), ((), "")], ids=["county only", "no place"])
+def test_search_without_a_city(run, flags, place):
+    page = cli.fixture("search")["body"].replace("brasov/brasov/", place)  # its next-page link is of the same search
+    run.replies[SEARCH.replace("brasov/brasov/", place)] = (200, {}, page)
+    code, response = run("search", *flags, "--limit", "1", "--json")
+    assert code == 0 and response["data"]["rows"], response["error"]
+
+
 def test_search_filters(run):
     flags = ("--county", "Brasov", "--city", "Brasov", "--min-price", "4e4", "--max-price", "85000",
              "--floor", "2", "--seller", "private", "--rooms", "2", "--min-surface", "50.1")

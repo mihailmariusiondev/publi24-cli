@@ -19,6 +19,7 @@ from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_ope
 from importlib.metadata import version
 
 from cli_session import require_installed
+from cli_session.pacing import Count
 
 ORIGIN = "https://www.publi24.ro"
 ROBOTS = ORIGIN + "/robots.txt"
@@ -246,6 +247,7 @@ class Client:
             time.sleep(delay - elapsed)
         atomic_json(self.clock, {"last": time.time()})
         try:
+            Count("publi24").take()
             self.requests += 1
             status, headers, raw = get(url)
         except (OSError, HTTPException) as exc:  # a body cut half-way is an HTTPException

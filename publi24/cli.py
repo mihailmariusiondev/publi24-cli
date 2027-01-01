@@ -348,7 +348,7 @@ def search(client, args, url, locations, warnings):
             if row["id"] in seen:
                 continue
             seen.add(row["id"])
-            expected = zip(locations, (row["county"], row["city"]))
+            expected = zip(locations, (row["county"], row["city"]), strict=False)  # a county alone, or no place, names fewer than two
             if any(actual and slug(actual) != wanted for wanted, actual in expected):
                 continue
             if filters_price and (row["currency"] != currency
@@ -648,7 +648,7 @@ def main(argv=None, *, min_interval=0, history_path=None, client_type=Client):
             data["warnings"] = warnings
         if outcome == "ok" and "rows" in data and not data["rows"]:
             outcome = "empty"
-    except (Exception, KeyboardInterrupt) as exc:
+    except (Exception, KeyboardInterrupt) as exc:  # noqa: BLE001 - every failure leaves through the envelope
         if not isinstance(exc, Failure):
             why = ("Interrupted" if isinstance(exc, KeyboardInterrupt) else "Local configuration, storage or output failed"
                    if isinstance(exc, (OSError, sqlite3.Error, ValueError, OverflowError)) else f"Unexpected error ({type(exc).__name__})")

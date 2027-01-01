@@ -794,3 +794,15 @@ def test_an_activation_without_proof_is_unconfirmed(acct, answer, after):
     code, out = acct("ad-action", GUID, "activate", "--confirm")
     unconfirmed(code, out, "publi24 my-ads")
     assert len(tries()) == 1
+
+
+def test_every_request_is_in_the_shared_count(acct, tmp_path):
+    acct.routes[("GET", "/pagini-personale")] = (200, {}, ADS)
+    assert acct("my-ads")[0] == 0
+    assert len(json.loads((tmp_path / "counts/publi24.json").read_text())) == len(acct.seen) > 1  # the public robots read and the account page
+
+
+def test_a_broken_list_of_known_ads_is_an_error_not_an_empty_list(acct):
+    account.files()[1].write_text("not json")
+    with pytest.raises(ValueError):
+        account.known_ads()

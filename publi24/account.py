@@ -15,6 +15,7 @@ from urllib.parse import quote_plus, urlencode, urlsplit
 
 from bs4 import BeautifulSoup
 from cli_session import Blocked, LoggedOut, Pacer, Reply, Session, chrome_cookies, chrome_major, jar_from_entries, read_jar, renew_from_chrome, save_jar, user_agent
+from cli_session.pacing import Count
 
 from . import editform, listings
 from .http import ORIGIN, Failure, config, is_challenge, met, stamp, xdg
@@ -98,8 +99,8 @@ def ad_ids(html):
 def known_ads():
     try:
         return set(json.loads(files()[1].read_text()))
-    except (OSError, ValueError, TypeError):
-        return set()
+    except FileNotFoundError:
+        return set()  # any other failure is said: with no known ad, another account's Chrome login would pass
 
 
 def session(client):
@@ -110,6 +111,7 @@ def session(client):
     delay = max(client.min_interval, client.policy.delay if client.policy else 0)
 
     def same_account(_saved, fresh):
+        Count("publi24").take()  # a request outside the pacer's turn
         try:
             status, headers, body = site.send(jar_from_entries(fresh), "GET", ORIGIN + "/pagini-personale", headers_for())
         except OSError:
@@ -118,7 +120,7 @@ def session(client):
         site.refused = status != 200 or classify(Reply(status, headers, body)) != "ok" or bool(known and not known & ad_ids(body.decode("utf-8-sig", errors="replace")))
         return not site.refused
 
-    site = Session(Pacer(client.clock, (max(1, delay), max(2, delay))), jar, profile(), classify=classify,
+    site = Session(Pacer(client.clock, (max(1, delay), max(2, delay)), count=Count("publi24")), jar, profile(), classify=classify,
                    renew=lambda: renew_from_chrome(jar, profile(), DOMAIN, names=SESSION, same_account=same_account))
     site.refused, send = False, site.send
 
@@ -226,7 +228,10 @@ def ads_page(html, warnings):
         if not (link and box and re.search(r"/([a-z0-9]{32})\.html", link.get("href", ""))):
             raise Failure(4, "my-ads: an ad card changed shape (id, title or link missing)", "drift")
         url = link["href"].split("?")[0]
-        text = lambda selector: (lambda e: " ".join(e.get_text().split()) if e else None)(item.select_one(selector))
+
+        def text(selector, item=item):
+            found = item.select_one(selector)
+            return " ".join(found.get_text().split()) if found else None
         labels = [" ".join(e.get_text().split()) for e in item.select(".article-status .article-lbl")]
         price = re.fullmatch(r"([\d\s.,]+)\s*([A-Za-z]{3})", (text(".article-price") or "").replace("\xa0", " "))
         days = next((int(m[1]) for m in (re.fullmatch(r"Activ: (\d+) zi(?:le)?", x) for x in labels) if m), None)

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Every request is added to the shared count of the site (`cli_session.pacing.Count`), with cli-session 0.2.0.
+- An unreadable list of the account's ad ids is an error: it was read as empty, and then any account's Chrome login would pass a renewal.
 - A cooldown started by a challenge or a 403 names its request (`challenge at GET /path`), also in the later commands it stops.
 - A 403 or 429 whose page is cut half-way also stops an anonymous read and starts the cool-down (it was a retryable connection failure).
 - `detail` reads "1.234" views as 1234 (it gave 1.234).
